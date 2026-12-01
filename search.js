@@ -55,6 +55,13 @@ function accountLabel(orgId) {
 }
 
 async function indexOne({ orgId, conv }) {
+  const title = conv.name || 'Untitled';
+  const metadata = {
+    orgId, uuid: conv.uuid, title, titleLower: title.toLowerCase(),
+    account: libraryAccountLabel(registry, orgId, conv.accountLabel),
+    created: Date.parse(conv.created_at || conv.updated_at) || 0,
+    updated: Date.parse(conv.updated_at || conv.created_at) || 0,
+  };
   try {
     const msgs = conv.messages_z ? await decodeLibraryMessages(conv.messages_z) : [];
     const entries = [];
@@ -65,17 +72,11 @@ async function indexOne({ orgId, conv }) {
       files += libraryAttachments(m).length;
       if (text) entries.push({ i, s: m.sender, t: text.toLowerCase() });
     });
-    const title = conv.name || 'Untitled';
-    return {
-      orgId, uuid: conv.uuid, title, titleLower: title.toLowerCase(), account: libraryAccountLabel(registry, orgId, conv.accountLabel),
-      created: Date.parse(conv.created_at || conv.updated_at) || 0,
-      updated: Date.parse(conv.updated_at || conv.created_at) || 0,
-      messageCount: msgs.length, chars, files, msgs: entries,
-    };
+    return { ...metadata, messageCount: msgs.length, chars, files, msgs: entries };
   } catch (err) {
     failedCount++;
     console.error('[search] failed to decode', orgId, conv.uuid, err);
-    return null;
+    return { ...metadata, unreadable: true, msgs: [] };
   }
 }
 
@@ -96,13 +97,13 @@ async function buildIndex() {
 
   for (let i = 0; i < jobs.length; i += INDEX_BATCH) {
     const done = await Promise.all(jobs.slice(i, i + INDEX_BATCH).map(indexOne));
-    for (const e of done) if (e) index.push(e);
+    index.push(...done);
     statusEl.textContent = `Indexing… ${Math.min(i + INDEX_BATCH, jobs.length)} / ${jobs.length}`;
   }
 
   populateAccounts();
   ready = true;
-  console.log(`[search] index ready: ${index.length} ok, ${failedCount} failed`);
+  console.log(`[search] index ready: ${index.length} chats, ${failedCount} unreadable`);
   runSearch();
 }
 
@@ -125,7 +126,50 @@ function parseQuery(q) {
     const t = (m[1] || m[2]).toLowerCase().trim();
     if (t) terms.push(t);
   }
-  return terms;
+  return [...new Set(terms)];
+}
+
+function countOccurrences(text, term) {
+  let count = 0;
+  let position = 0;
+  while ((position = text.indexOf(term, position)) !== -1) {
+    count++;
+    position += term.length;
+  }
+  return count;
+}
+
+function matchChat(e, terms, sender) {
+  const result = { e, terms, best: null, titleHits: 0, counts: [], occurrences: 0, matchedMessages: 0 };
+  if (!terms.length)
+    return sender === 'any' || e.msgs.some(message => message.s === sender) ? result : null;
+
+  const inTitle = terms.map(term => e.titleLower.includes(term));
+  result.titleHits = inTitle.filter(Boolean).length;
+  result.counts = terms.map(() => 0);
+  let bestCoverage = 0;
+  let bestCount = 0;
+  for (const message of e.msgs) {
+    if (sender !== 'any' && message.s !== sender) continue;
+    let coverage = 0;
+    let count = 0;
+    for (let i = 0; i < terms.length; i++) {
+      const hits = countOccurrences(message.t, terms[i]);
+      if (!hits) continue;
+      result.counts[i] += hits;
+      count += hits;
+      coverage++;
+    }
+    if (!count) continue;
+    result.matchedMessages++;
+    result.occurrences += count;
+    if (coverage > bestCoverage || (coverage === bestCoverage && count > bestCount)) {
+      result.best = message;
+      bestCoverage = coverage;
+      bestCount = count;
+    }
+  }
+  return terms.every((_, i) => inTitle[i] || result.counts[i]) ? result : null;
 }
 
 function runSearch() {
@@ -140,22 +184,12 @@ function runSearch() {
   const sender = senderEl.value;
   for (const e of index) {
     if (org && e.orgId !== org) continue;
-    const pool = sender === 'any' ? e.msgs : e.msgs.filter(m => m.s === sender);
-    const titleHits = terms.filter(t => e.titleLower.includes(t)).length;
-    if (!terms.length && sender !== 'any' && !pool.length) continue;
-    if (!terms.every(t => e.titleLower.includes(t) || pool.some(m => m.t.includes(t)))) continue;
-
-    let best = null, bestHits = 0, fullMatches = 0;
-    for (const m of terms.length ? pool : []) {
-      const hits = terms.filter(t => m.t.includes(t)).length;
-      if (hits === terms.length) fullMatches++;
-      if (hits > bestHits) { bestHits = hits; best = m; }
-    }
-    const score = titleHits * 50 + (titleHits === terms.length ? 100 : 0) + fullMatches * 10 + bestHits;
-    matches.push({ e, best, score, terms });
+    const result = matchChat(e, terms, sender);
+    if (result) matches.push(result);
   }
-  matches.sort(compareMatches);
-  const empty = !index.length && !failedCount;
+  const sort = sortEl.value === 'auto' ? (terms.length ? 'relevance' : 'newest') : sortEl.value;
+  matches.sort((a, b) => compareMatches(a, b, sort));
+  const empty = !index.length;
   statusEl.textContent = empty
     ? 'Library is empty. Sync an account from the extension’s Library menu.'
     : libraryLength(matches.length, 'chat') + (terms.length ? ' matching' : '') +
@@ -164,19 +198,33 @@ function runSearch() {
   showMore();
 }
 
-function compareMatches(a, b) {
+function compareMatches(a, b, sort) {
   const newest = b.e.created - a.e.created;
-  const sorts = {
-    newest,
-    oldest: (a.e.created || Infinity) - (b.e.created || Infinity),
-    updated: b.e.updated - a.e.updated,
-    account: a.e.account.localeCompare(b.e.account),
-    messages: b.e.messageCount - a.e.messageCount,
-    length: b.e.chars - a.e.chars,
-    title: a.e.title.localeCompare(b.e.title),
-    relevance: b.score - a.score,
-  };
-  return sorts[sortEl.value] || newest || a.e.title.localeCompare(b.e.title) ||
+  let difference = 0;
+  switch (sort) {
+    case 'oldest':
+      difference = (a.e.created || Infinity) - (b.e.created || Infinity);
+      break;
+    case 'updated':
+      difference = b.e.updated - a.e.updated;
+      break;
+    case 'account':
+      difference = a.e.account.localeCompare(b.e.account);
+      break;
+    case 'messages':
+      difference = (b.e.messageCount ?? -1) - (a.e.messageCount ?? -1);
+      break;
+    case 'length':
+      difference = (b.e.chars ?? -1) - (a.e.chars ?? -1);
+      break;
+    case 'title':
+      difference = a.e.title.localeCompare(b.e.title);
+      break;
+    case 'relevance':
+      difference = b.titleHits - a.titleHits || b.occurrences - a.occurrences || b.matchedMessages - a.matchedMessages;
+      break;
+  }
+  return difference || newest || a.e.title.localeCompare(b.e.title) ||
     a.e.orgId.localeCompare(b.e.orgId) || a.e.uuid.localeCompare(b.e.uuid);
 }
 
@@ -187,7 +235,7 @@ function showMore() {
   moreEl.hidden = shown >= matches.length;
 }
 
-function renderResult({ e, best, terms }) {
+function renderResult({ e, best, terms, titleHits, counts, occurrences, matchedMessages }) {
   const box = document.createElement('div');
   box.className = 'result';
 
@@ -197,7 +245,8 @@ function renderResult({ e, best, terms }) {
   link.href = `library_chat.html?${params}`;
   link.target = '_blank';
   link.rel = 'noopener';
-  link.textContent = e.title;
+  if (titleHits) link.append(...highlightMatches(e.title, terms));
+  else link.textContent = e.title;
 
   const meta = document.createElement('div');
   meta.className = 'meta';
@@ -206,14 +255,27 @@ function renderResult({ e, best, terms }) {
   const who = best ? (best.s === 'human' ? 'you' : 'Claude') : null;
   meta.textContent = [
     e.account, created && `Created ${created}`, updated && updated !== created && `Updated ${updated}`,
-    libraryLength(e.messageCount, 'message'), libraryLength(e.chars, 'character'),
+    e.unreadable ? 'Archived text unavailable' : libraryLength(e.messageCount, 'message'),
+    !e.unreadable && libraryLength(e.chars, 'character'),
     e.files && libraryLength(e.files, 'attachment'), who && `Match in ${who}`,
   ].filter(Boolean).join(' · ');
 
   const snip = document.createElement('div');
   snip.className = 'snippet';
 
-  box.append(link, meta, snip);
+  box.append(link, meta);
+  if (terms.length) {
+    const countsLine = document.createElement('div');
+    countsLine.className = 'match-count';
+    const coverage = `${libraryLength(occurrences, 'transcript match', 'transcript matches')} in ${libraryLength(matchedMessages, 'message')}`;
+    const breakdown = terms.length > 1
+      ? terms.map((term, i) => `“${term}” ×${counts[i].toLocaleString()}`).join(' · ')
+      : '';
+    countsLine.textContent = [titleHits && 'Title match', !e.unreadable && coverage, !e.unreadable && breakdown]
+      .filter(Boolean).join(' · ');
+    box.append(countsLine);
+  }
+  if (best) box.append(snip);
   resultsEl.append(box);
   if (best) fillSnippet(snip, library[e.orgId][e.uuid].messages_z, best, terms).catch(err => console.error('[search] snippet failed', e.uuid, err));
 }
@@ -241,9 +303,14 @@ function buildSnippet(text, terms) {
   if (start > 0) snip = '…' + snip;
   if (end < text.length) snip += '…';
 
-  const re = new RegExp('(' + terms.map(escapeRe).join('|') + ')', 'gi');
+  return highlightMatches(snip, terms);
+}
+
+function highlightMatches(text, terms) {
+  const alternatives = [...terms].sort((a, b) => b.length - a.length).map(escapeRe);
+  const re = new RegExp('(' + alternatives.join('|') + ')', 'gi');
   const nodes = [];
-  snip.split(re).forEach((part, i) => {
+  text.split(re).forEach((part, i) => {
     if (!part) return;
     if (i % 2) {
       const mk = document.createElement('mark');

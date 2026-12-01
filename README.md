@@ -81,7 +81,7 @@ Open **Library** in the popup to archive and browse chats across accounts. Archi
 
 - **Sync this account now** fetches new and changed chats from the active account. Sync continues after you close the popup.
 - **Auto-sync library** is off by default. When enabled, Claudette requests a sync when Claude.ai opens and every ten minutes while the tab is open.
-- **Search library** starts with the newest-created chats. Search across all synced accounts, use quotes for an exact phrase, and filter by account or sender. You can sort by creation date, recent updates, account, message count, indexed text length, title, or relevance. Results show account, dates, and message and attachment counts.
+- **Search library** starts with the newest-created chats. Search across all synced accounts, use quotes for exact phrases, and filter by account or sender. Automatic sorting puts title hits first while searching, then ranks similar hits by how often the terms appear in the transcript. Each result shows transcript matches, how many messages they appear in, and per-term counts when you search for several terms. You can also sort by creation date, recent updates, account, message count, indexed text length, or title.
 - **Read an archived chat** by clicking a result. The reader opens in a separate tab with message turns, code blocks, and available archived documents, tools, and thinking. You can read it from any account. **Open original on Claude** opens the live conversation, which requires signing in to the account that owns it.
 - **Export full library (ZIP)** runs from an active Claude.ai tab and downloads numbered ZIP parts per account using your export settings. Images can be fetched for the signed-in account. Chrome may prompt you to allow multiple downloads.
 
