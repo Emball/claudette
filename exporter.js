@@ -142,6 +142,26 @@ function sanitizeFilename(name) {
   return name.replace(/[^a-z0-9_\-. ]/gi, '_').trim().slice(0, 80);
 }
 
+function chatTitle(conv) {
+  return sanitizeFilename(conv.name || conv.uuid) || String(conv.uuid).slice(0, 8);
+}
+
+function dedupeName(name, taken, keepExt) {
+  const dot = keepExt ? name.lastIndexOf('.') : -1;
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  let out = name, n = 1;
+  while (taken.has(out.toLowerCase())) out = `${stem}_${++n}${ext}`;
+  taken.add(out.toLowerCase());
+  return out;
+}
+
+function addNonImageFile(list, filename, content) {
+  if (list.some(f => f.filename === filename && f.content === content)) return;
+  const taken = new Set(list.map(f => f.filename.toLowerCase()));
+  list.push({ filename: dedupeName(filename, taken, true), content });
+}
+
 function inferLang(filename, content) {
   const ext = (filename || '').split('.').pop().toLowerCase();
   const langMap = {
@@ -195,7 +215,11 @@ async function classifyAndRouteFile(file, images, settings, imageIndex, imageTot
   // 'save' — write blob to ZIP root
   if (result.tier === 'save' && result.blob) {
     const ext   = result.blob.type.split('/')[1] || 'webp';
-    const iname = file.file_name || `image_${images.length + 1}.${ext}`;
+    const iname = dedupeName(
+      file.file_name || `image_${images.length + 1}.${ext}`,
+      new Set(images.map(i => i.filename.toLowerCase())),
+      true
+    );
     images.push({ filename: iname, blob: result.blob });
     const isPhoto = result.isPhoto;
     return `*<${isPhoto ? 'Photo' : 'Screenshot'}: ${iname}>*\n![${iname}](./${iname})`;
@@ -290,7 +314,7 @@ async function contentBlocksToParts(blocks, images, nonImageFiles, settings, img
       const shown = text.trim();
       const f4 = safeFence(shown);
       const entry = `*<File: ${name}>*\n${f4}${lang}\n${comment}\n${shown}\n${f4}`;
-      if (settings.zipFiles) nonImageFiles.push({ filename: name, content: text.trim() });
+      if (settings.zipFiles) addNonImageFile(nonImageFiles, name, text.trim());
       add(entry);
       continue;
     }
@@ -370,7 +394,7 @@ async function messageToText(msg, images, nonImageFiles, settings, imgCounters) 
       } else {
         const comment = lang === 'python' ? `# ${name}` : `// ${name}`;
         parts.push({ text: `*<File: ${name}>*\n${f}${lang}\n${comment}\n${shown}\n${f}` });
-        if (settings.zipFiles) nonImageFiles.push({ filename: name, content: content.trim() });
+        if (settings.zipFiles) addNonImageFile(nonImageFiles, name, content.trim());
       }
     }
   }
@@ -454,7 +478,7 @@ async function triggerDownload(blob, filename) {
   a.href     = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 // --- Export entry points ---
@@ -463,7 +487,7 @@ async function exportSingle(conv, settingsOverride) {
   const settings = settingsOverride || await loadSettings();
   const format   = settings.format || 'md';
   const ext      = format === 'txt' ? 'txt' : 'md';
-  const title    = sanitizeFilename(conv.name || conv.uuid);
+  const title    = chatTitle(conv);
   console.log(`[exporter] exporting single: ${conv.uuid}`);
 
   const { text, images, nonImageFiles } = await conversationToText(conv, settings);
@@ -492,6 +516,7 @@ async function exportBulk(results, settingsOverride) {
   const ext = format === 'txt' ? 'txt' : 'md';
   const zip = new JSZip();
   let ok = 0, fail = 0;
+  const usedTitles = new Set();
 
   try {
     for (let ri = 0; ri < results.length; ri++) {
@@ -505,7 +530,7 @@ async function exportBulk(results, settingsOverride) {
         continue;
       }
       const conv   = result.data;
-      const title  = sanitizeFilename(conv.name || conv.uuid);
+      const title  = dedupeName(chatTitle(conv), usedTitles, false);
       let { text, images, nonImageFiles } = await conversationToText(conv, settings);
       // Prefix image/file names with conv title to avoid collisions in flat ZIP root
       images = images.map(img => {

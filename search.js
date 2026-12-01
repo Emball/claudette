@@ -106,7 +106,7 @@ async function buildIndex() {
   ready = true;
   const accounts = Object.keys(library).length;
   statusEl.textContent = jobs.length === 0
-    ? 'Library is empty. In the popup, open the dev section and sweep an account first.'
+    ? 'Library is empty. In the popup, open the Library section and sync an account first.'
     : `Indexed ${index.length} chats across ${accounts} account${accounts === 1 ? '' : 's'}` +
       (failedCount ? ` (${failedCount} could not be read)` : '') + '.';
   console.log(`[search] index ready: ${index.length} ok, ${failedCount} failed`);
@@ -161,7 +161,7 @@ function runSearch() {
     const score = titleHits * 50 + (titleHits === terms.length ? 100 : 0) + fullMatches * 10 + bestHits;
     matches.push({ e, best, score });
   }
-  matches.sort((a, b) => b.score - a.score || (a.e.updated < b.e.updated ? 1 : -1));
+  matches.sort((a, b) => b.score - a.score || (a.e.updated < b.e.updated ? 1 : a.e.updated > b.e.updated ? -1 : 0));
   statusEl.textContent = `${matches.length} chat${matches.length === 1 ? '' : 's'} match` +
     (org ? ` in ${accountLabel(org)}` : '') + '.';
   showMore();

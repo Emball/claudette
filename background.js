@@ -25,7 +25,9 @@ async function detectOrgAndAccount() {
   try {
     const acct = await apiFetch('/account');
     email = acct?.email_address || acct?.email || null;
-  } catch (_) {}
+  } catch (err) {
+    console.warn('[bg] /account lookup failed, falling back to org name:', err.message);
+  }
 
   return { orgId, email, orgName: chatOrg.name || null };
 }
@@ -199,6 +201,7 @@ async function concurrentFetch(orgId, convIds, tabId) {
       }
 
       const i = nextIdx++;
+      if (i >= total) break;
       const convId = convIds[i];
       try {
         const data = await fetchConversation(orgId, convId);
@@ -493,7 +496,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           for (const conv of Object.values(convMap)) {
             let messages = [];
             if (conv.messages_z) {
-              try { messages = await decompress(conv.messages_z); } catch (_) {}
+              try { messages = await decompress(conv.messages_z); }
+              catch (err) { console.error(`[bg] exportLibrary: could not decode ${conv.uuid}:`, err.message); }
             }
             // Reconstruct a conv shape compatible with exportBulk / conversationToText
             results.push({

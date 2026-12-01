@@ -7,7 +7,7 @@ The repo is public. The extension is not on the Chrome Web Store — install is 
 
 **Extension ID:** pinned to `abnjkpfoigcpoheapafkjnnkfeapnilo` by the `key` field in `manifest.json`, so settings (`chrome.storage.sync`) and the library (`chrome.storage.local`) survive reinstalls and path changes. Without the key an unpacked extension's ID depends on its folder path.
 
-**Current version: 8.2.0.2**
+**Current version: 9.0.0.0**
 
 **Version sync:** The version in this file, the `"version"` field in `manifest.json`, and the `#version-badge` text in `popup.html` must always be kept in sync. AGENTS.md and the badge use MAJOR.MINOR.PATCH.MICRO (badge prefixed `v`); manifest.json uses MAJOR.MINOR.PATCH (drop the MICRO). Update all three on every commit.
 
@@ -407,6 +407,7 @@ Text already carrying a truncation marker is never re-truncated, and the pipelin
 - Single export, no images → bare `.md`/`.txt`
 - Single export with images or files (and the matching ZIP toggle on) → ZIP with `{title}.md` and the attachments, all at the ZIP root (no subfolders)
 - Bulk export (2+ convos) → one flat ZIP `claude_export_{timestamp}.zip`: a `{title}.md` per conversation, attachments at the root prefixed `{title}_` with image links rewritten to match. A single result is routed to the single export.
+- Name collisions (case-insensitive) get `_2`, `_3` suffixes: duplicate chat titles in a bulk ZIP, and same-named images or files within a chat. A file repeated with identical name and content is stored once.
 
 ---
 
@@ -494,7 +495,8 @@ screenshot (score < 2):
 - Tesseract.js v5, SIMD LSTM engine, English
 - Runs inside a hidden `<iframe>` at `ocr_engine.html` (extension-origin) — bypasses claude.ai CSP
 - `eng.traineddata` fetched from `tessdata.projectnaptha.com` on first run (fallback: naptha/tessdata on GitHub), cached in Cache Storage (`traineddata`) by `worker-overwrites.js`
-- A Tesseract worker is created and terminated per image
+- A Tesseract worker is created and terminated per image (after decode succeeds; also terminated on recognition errors)
+- Web-accessible resources are the OCR engine files only, matched to `https://claude.ai/*`
 - Image inverted before OCR (dark UIs → white-on-dark text, inversion improves accuracy)
 - Semaphore: 3 concurrent OCR jobs max
 - Timeout: 120s per image
@@ -511,7 +513,7 @@ screenshot (score < 2):
 
 **Cancel button disambiguation:** `findCancelButton()` returns `null` immediately if no checkboxes are checked. The selection bar Cancel only ever appears alongside checked conversations — if nothing is checked, any Cancel on screen belongs to something else (e.g. message edit toolbar) and must be ignored. This is the definitive discriminator; no selector-based heuristics needed.
 
-**Clipboard export:** `copyChatText(conv, settings)` in `exporter.js` runs the same `conversationToText()` pipeline and writes the result to `navigator.clipboard`. Requires `clipboardWrite` permission in manifest. Image blobs are not included (labels and OCR text are). `window.copyChatText` is exposed for content.js to call after `ensureLibs()`.
+**Clipboard export:** `copyChatText(conv, settings)` in `exporter.js` runs the same `conversationToText()` pipeline and writes the result to `navigator.clipboard`. Requires `clipboardWrite` permission in manifest. Image blobs are not included (labels and OCR text are). `window.copyChatText` is exposed for content.js. The manifest injects `jszip.min.js`, `image_classifier.js`, `transcript.js`, `exporter.js` and `content.js` into one isolated-world scope, so they share globals; `ensureLibs()` only verifies they are present and throws if not.
 
 ---
 
@@ -573,7 +575,7 @@ Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept i
 
 **Export:** `exportLibrary` (background) returns every stored conversation decompressed and sorted by `created_at`, each tagged with `_accountEmail`, `_accountName`, `_orgId`. The popup button sends `exportLibraryZip` to the active claude.ai tab; `content.js` fetches that data and runs `exportBulk` under the current export settings. There is no JSONL output.
 
-**Popup UI:** lives in `#dev-section` (see Dev Mode). Shows the current account, the Auto-sync toggle, a Sync this account now button with a progress bar driven by `sweepStatus`, a stored-size line (`getBytesInUse('library')` plus chat and account counts), an account list with per-account clear (`clearLibrary` with `orgId`; refused while a sync runs; without `orgId` it removes `library` and any legacy `sweepCursor`, not `accountRegistry`), a Search library button (opens `search.html` in a tab), and the export button. `detectOrgAndAccount` runs when the section is first revealed.
+**Popup UI:** the Library group (see Popup Layout). Account detection runs the first time the group is opened. Shows the current account, the Auto-sync toggle, a Sync this account now button with a progress bar driven by `sweepStatus`, a stored-size line (`getBytesInUse('library')` plus chat and account counts), an account list with per-account clear (`clearLibrary` with `orgId`; refused while a sync runs; without `orgId` it removes `library` and any legacy `sweepCursor`, not `accountRegistry`), a Search library button (opens `search.html` in a tab), and the export button. `detectOrgAndAccount` runs when the section is first revealed.
 
 **Search** (`search.html` / `search.js`): reads `library` and `accountRegistry` from `chrome.storage.local` and decompresses every conversation once on load into an in-memory index (lowercased text per message; the Reload button re-reads after a sweep). Indexed per message: text, thinking, tool title and input, artifacts, context bodies, document and attachment names, extracted attachment text. All terms must match somewhere in a chat's title or messages; `"quoted"` terms are exact phrases. Filters: account and sender (anyone, human, assistant). Ranking: title matches, then number of messages containing every term, then recency. Snippets are decompressed per displayed result (50 per page) and rendered with `textContent`/`<mark>`, never innerHTML. Results link to `claude.ai/chat/{uuid}`, which opens only while logged into the owning account, so each result shows the account.
 
@@ -581,9 +583,13 @@ Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept i
 
 ---
 
+## Popup Layout
+
+Always visible: output type, your name, header/footer toggle. Everything else sits in collapsible `<details class="group">` sections: Trimming, Thinking & tools, Images & files, Library, Transcripts, Tweaks. Open groups are remembered in `chrome.storage.local` key `openGroups` (array of group ids). Sub-toggle disabling (`.row.sub.disabled`) works the same inside groups.
+
 ## Dev Mode
 
-`devMode` and `autoSync` (`chrome.storage.local`, default false). `devMode` toggles when the popup version badge is tapped 4 times within 2 seconds, and shows `#dev-section`. All Module 2 UI (library sync, export and search, plus future chaining) goes inside `#dev-section` until deliberately promoted. The gate is UI-only: background actions and auto-sync respond regardless. `sttPersist` is not gated.
+`devMode` and `autoSync` (`chrome.storage.local`, default false). `devMode` toggles when the popup version badge is tapped 4 times within 2 seconds, and shows `#dev-section`. The library was promoted out of it in 9.0.0.0, so the section is currently an empty placeholder; new experimental UI (e.g. session chaining) goes inside it until deliberately promoted. The gate is UI-only: background actions and auto-sync respond regardless. `sttPersist` is not gated.
 
 ## Message Actions
 

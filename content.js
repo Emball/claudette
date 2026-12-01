@@ -368,35 +368,17 @@ function injectChatTopBarButton() {
 
 // ── Script loader ─────────────────────────────────────────────────────────────
 
-function loadScript(url) {
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = url;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error(`Failed to load: ${url}`));
-    document.head.appendChild(s);
-  });
-}
-
-let libsReady = null;
 async function ensureLibs() {
-  if (libsReady) return libsReady;
-  libsReady = (async () => {
-    if (!window.JSZip) await loadScript(chrome.runtime.getURL('jszip.min.js'));
-    if (!window._cceTranscriptLoaded) {
-      await loadScript(chrome.runtime.getURL('transcript.js'));
-      window._cceTranscriptLoaded = true;
-    }
-    if (!window._cceExporterLoaded) {
-      await loadScript(chrome.runtime.getURL('exporter.js'));
-      window._cceExporterLoaded = true;
-    }
-    if (!window._cceClassifierLoaded) {
-      await loadScript(chrome.runtime.getURL('image_classifier.js'));
-      window._cceClassifierLoaded = true;
-    }
-  })();
-  return libsReady;
+  const missing = [
+    ['JSZip', typeof JSZip],
+    ['processTranscript', typeof processTranscript],
+    ['exportBulk', typeof exportBulk],
+    ['ImageClassifier', typeof ImageClassifier],
+  ].filter(([, t]) => t === 'undefined').map(([name]) => name);
+  if (missing.length) {
+    console.error('[cce] content-script libraries missing:', missing.join(', '));
+    throw new Error(`Claudette libraries not loaded: ${missing.join(', ')}`);
+  }
 }
 
 // ── Injection orchestration ───────────────────────────────────────────────────
@@ -413,6 +395,8 @@ let _lastCancelBtn = null;
 let _lastUrl       = location.href;
 let _pollTimer     = null;
 let _fastMode      = true;  // start fast until first successful inject
+let _fastStreak    = 0;
+const FAST_STREAK_MAX = 200;
 
 function needsInjection() {
   if (getCurrentChatId() && !document.querySelector('[data-cce="chat-export"]')) return true;
@@ -424,6 +408,7 @@ function tryInject() {
   const urlChanged = location.href !== _lastUrl;
   if (urlChanged) {
     _lastUrl = location.href;
+    _fastStreak = 0;
     _lastShareBtn  = null;
     _lastCancelBtn = null;
     document.querySelectorAll('[data-cce]').forEach(el => el.remove());
@@ -453,7 +438,9 @@ function poll() {
   clearTimeout(_pollTimer);
   tryInject();
   _fastMode = needsInjection();
-  _pollTimer = setTimeout(poll, _fastMode ? 50 : 2000);
+  _fastStreak = _fastMode ? _fastStreak + 1 : 0;
+  const wait = !_fastMode ? 2000 : _fastStreak > FAST_STREAK_MAX ? 500 : 50;
+  _pollTimer = setTimeout(poll, wait);
 }
 
 // MutationObserver: kick back to fast mode on any DOM change,

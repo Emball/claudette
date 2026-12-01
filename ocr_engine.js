@@ -3,7 +3,7 @@
 // Receives dataUrl via postMessage, runs Tesseract, posts result back to parent.
 
 function invertDataUrl(dataUrl) {
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       const canvas = document.createElement('canvas');
@@ -21,6 +21,7 @@ function invertDataUrl(dataUrl) {
       ctx.putImageData(id, 0, 0);
       resolve(canvas.toDataURL('image/png'));
     };
+    img.onerror = () => reject(new Error('image decode failed'));
     img.src = dataUrl;
   });
 }
@@ -29,8 +30,11 @@ window.addEventListener('message', async e => {
   if (!e.data || !e.data.__cce_engine_run) return;
   const { id, dataUrl } = e.data.__cce_engine_run;
 
+  let worker = null;
+  let result;
   try {
-    const worker = await Tesseract.createWorker('eng', 1, {
+    const inv = await invertDataUrl(dataUrl);
+    worker = await Tesseract.createWorker('eng', 1, {
       workerBlobURL: false,
       workerPath:    'worker-overwrites.js',
       corePath:      'tesseract-core-simd-lstm.wasm.js',
@@ -38,14 +42,16 @@ window.addEventListener('message', async e => {
       langPath:      'https://tessdata.projectnaptha.com/4.0.0',
       logger:        () => {},
     });
-
-    const inv = await invertDataUrl(dataUrl);
     const { data } = await worker.recognize(inv);
-    await worker.terminate();
-
-    parent.postMessage({ __cce_engine_result: { id, result: { text: data.text.trim(), confidence: data.confidence } } }, '*');
+    result = { text: data.text.trim(), confidence: data.confidence };
   } catch (err) {
     console.error('[ocr_engine] error:', err);
-    parent.postMessage({ __cce_engine_result: { id, result: { error: err.message } } }, '*');
+    result = { error: err.message };
   }
+
+  if (worker) {
+    try { await worker.terminate(); }
+    catch (err) { console.warn('[ocr_engine] worker terminate failed:', err.message); }
+  }
+  parent.postMessage({ __cce_engine_result: { id, result } }, '*');
 });

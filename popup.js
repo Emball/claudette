@@ -198,6 +198,10 @@ function fmtDate(ts) {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' });
 }
 
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 function renderAccountsList(stats) {
   if (!stats || !stats.length) {
     libAccountsList.innerHTML = '<div style="color:#444;font-size:10px;padding:2px 0;">No accounts swept yet</div>';
@@ -207,14 +211,14 @@ function renderAccountsList(stats) {
     <div style="display:flex;align-items:center;justify-content:space-between;padding:3px 0;border-bottom:1px solid #1e1e1e;">
       <div style="flex:1;min-width:0;">
         <div style="font-size:10px;color:#bbb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-          ${a.email || a.orgName || a.orgId.slice(0, 12) + '…'}
+          ${esc(a.email || a.orgName || a.orgId.slice(0, 12) + '…')}
         </div>
         <div style="font-size:9px;color:#555;">
           ${a.convCount} chats · ${a.sweepDone ? '✓ ' + fmtDate(a.sweepCompletedAt) : 'incomplete'}
           ${a.orgId === currentOrgId ? ' · <span style="color:#7a9a7a;">active</span>' : ''}
         </div>
       </div>
-      <button data-orgid="${a.orgId}" class="btn-clear-acct" style="
+      <button data-orgid="${esc(a.orgId)}" class="btn-clear-acct" style="
         margin-left:6px;padding:2px 5px;background:#2a1a1a;border:1px solid #4a2a2a;
         color:#8a5a5a;border-radius:3px;cursor:pointer;font-size:9px;flex-shrink:0;
       ">✕</button>
@@ -292,7 +296,7 @@ function renderSweepStatus(st) {
   sweepProgLabel.textContent = sweepLabel(st);
 }
 
-// Library UI is dev-mode only; account detection runs once when it is first revealed.
+// Account detection runs once, when the Library group is first opened.
 let libraryInited = false;
 function initLibraryUI() {
   if (libraryInited) return;
@@ -360,12 +364,26 @@ btnExportLib.addEventListener('click', () => {
     const tabId = tabs[0]?.id;
     if (!tabId) { flash('No active tab'); btnExportLib.disabled = false; btnExportLib.textContent = '↓ Export full library (ZIP)'; return; }
     chrome.tabs.sendMessage(tabId, { action: 'exportLibraryZip' }, resp => {
+      if (chrome.runtime.lastError) console.error('[popup] library export failed:', chrome.runtime.lastError.message);
       btnExportLib.textContent = '↓ Export full library (ZIP)';
       btnExportLib.disabled = false;
       if (resp?.success) flash(`Exported ${resp.total} chats`);
       else flash('Export failed — open a claude.ai tab first');
     });
   });
+});
+
+// ── Collapsible groups ────────────────────────────────────────────────────────
+
+const groups = [...document.querySelectorAll('details.group')];
+
+groups.forEach(g => g.addEventListener('toggle', () => {
+  chrome.storage.local.set({ openGroups: groups.filter(x => x.open).map(x => x.id) });
+  if (g.id === 'grp-library' && g.open) initLibraryUI();
+}));
+
+chrome.storage.local.get({ openGroups: [] }, ({ openGroups }) => {
+  groups.forEach(g => { g.open = openGroups.includes(g.id); });
 });
 
 // ── Dev mode ──────────────────────────────────────────────────────────────────
@@ -376,7 +394,6 @@ const versionBadge = document.getElementById('version-badge');
 function applyDevMode(enabled) {
   devSection.style.display = enabled ? 'block' : 'none';
   versionBadge.style.color = enabled ? '#c8902a' : '#333';
-  if (enabled) initLibraryUI();
 }
 
 chrome.storage.local.get({ ...LOCAL_DEFAULTS, sweepStatus: null }, local => {

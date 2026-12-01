@@ -115,6 +115,30 @@
 
     .divider { height: 1px; background: #242424; margin: 8px 0; }
 
+    details.group { border-top: 1px solid #242424; margin-top: 6px; }
+    details.group > summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 0 4px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: #6a6a6a;
+      user-select: none;
+    }
+    details.group > summary::-webkit-details-marker { display: none; }
+    details.group > summary::after {
+      content: '\25B8';
+      font-size: 11px;
+      transition: transform 0.15s;
+    }
+    details.group[open] > summary::after { transform: rotate(90deg); }
+    details.group > summary:hover { color: #a0a0a0; }
+
     .status {
       font-size: 10px;
       color: #5a5a5a;
@@ -176,178 +200,148 @@
     </label>
   </div>
 
-  <div class="row">
-    <span class="label">Truncate large documents <span class="slow-note">(16 lines each end)</span></span>
-    <label class="switch">
-      <input type="checkbox" id="tog-truncdocs" checked>
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row sub">
-    <span class="label">Tag repeated documents</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-dedupdocs" checked>
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row sub" id="sub-keepfirst">
-    <span class="label">Keep first copy in full</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-keepfirst">
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row">
-    <span class="label">Drop repeated session turns</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-dedupsessions" checked>
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row">
-    <span class="label">Trim transcript noise</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-trimnoise" checked>
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row">
-    <span class="label">Truncate long code blocks <span class="slow-note">(Claude's code)</span></span>
-    <label class="switch">
-      <input type="checkbox" id="tog-trunccode" checked>
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row">
-    <span class="label">Include thinking</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-thinking">
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row">
-    <span class="label">Include tool call summaries</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-tools" checked>
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row sub" id="sub-bash">
-    <span class="label">Include bash calls</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-bash">
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row sub" id="sub-toolcontent">
-    <span class="label">Include tool call content</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-toolcontent">
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row sub" id="sub-truncembedded">
-    <span class="label">Truncate long bash content</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-truncembedded" checked>
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row sub" id="sub-bashreads">
-    <span class="label">Skip repeat file reads <span class="slow-note">(already shown)</span></span>
-    <label class="switch">
-      <input type="checkbox" id="tog-bashreads" checked>
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row">
-    <span class="label">Include images</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-images" checked>
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row sub" id="sub-ocr">
-    <span class="label">Use OCR on screenshots <span class="slow-note">(may be slow)</span></span>
-    <label class="switch">
-      <input type="checkbox" id="tog-ocr">
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row sub" id="sub-zip">
-    <span class="label">Package images in ZIP</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-zip" checked>
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="row" id="sub-zip-files">
-    <span class="label">ZIP non-image files</span>
-    <label class="switch">
-      <input type="checkbox" id="tog-zip-files" checked>
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="divider"></div>
-  <div class="section-label">Transcripts</div>
-  <div class="row">
-    <button id="btn-import" style="width:100%;padding:6px;background:#2a2a2a;color:#c8c8c8;border:1px solid #333;border-radius:5px;cursor:pointer;font-size:12px;">Clean up an old transcript</button>
-  </div>
-
-  <div class="divider"></div>
-  <div class="section-label">Tweaks</div>
-
-  <div class="row">
-    <span class="label">Keep mic active when switching tabs <span class="slow-note">(spoofs tab visibility)</span></span>
-    <label class="switch">
-      <input type="checkbox" id="tog-stt-persist">
-      <div class="switch-track"></div>
-      <div class="switch-thumb"></div>
-    </label>
-  </div>
-
-  <div class="divider"></div>
-
-  <div id="dev-section" style="display:none;">
-    <div class="section-label" style="color:#7a6030;">
-      <span style="background:#3a2800;color:#c8902a;border-radius:3px;padding:1px 5px;font-size:9px;letter-spacing:0.1em;margin-right:5px;">DEV</span>Experimental
+  <details class="group" id="grp-trim">
+    <summary>Trimming</summary>
+    <div class="row">
+      <span class="label">Truncate large documents <span class="slow-note">(16 lines each end)</span></span>
+      <label class="switch">
+        <input type="checkbox" id="tog-truncdocs" checked>
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
     </div>
-    <div class="divider"></div>
+    <div class="row sub">
+      <span class="label">Tag repeated documents</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-dedupdocs" checked>
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row sub" id="sub-keepfirst">
+      <span class="label">Keep first copy in full</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-keepfirst">
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row">
+      <span class="label">Truncate long code blocks <span class="slow-note">(Claude's code)</span></span>
+      <label class="switch">
+        <input type="checkbox" id="tog-trunccode" checked>
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row">
+      <span class="label">Drop repeated session turns</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-dedupsessions" checked>
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row">
+      <span class="label">Trim transcript noise</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-trimnoise" checked>
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+  </details>
 
-    <div class="section-label">Library</div>
+  <details class="group" id="grp-tools">
+    <summary>Thinking &amp; tools</summary>
+    <div class="row">
+      <span class="label">Include thinking</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-thinking">
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row">
+      <span class="label">Include tool call summaries</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-tools" checked>
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row sub" id="sub-bash">
+      <span class="label">Include bash calls</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-bash">
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row sub" id="sub-toolcontent">
+      <span class="label">Include tool call content</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-toolcontent">
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row sub" id="sub-truncembedded">
+      <span class="label">Truncate long bash content</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-truncembedded" checked>
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row sub" id="sub-bashreads">
+      <span class="label">Skip repeat file reads <span class="slow-note">(already shown)</span></span>
+      <label class="switch">
+        <input type="checkbox" id="tog-bashreads" checked>
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+  </details>
 
+  <details class="group" id="grp-images">
+    <summary>Images &amp; files</summary>
+    <div class="row">
+      <span class="label">Include images</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-images" checked>
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row sub" id="sub-ocr">
+      <span class="label">Use OCR on screenshots <span class="slow-note">(may be slow)</span></span>
+      <label class="switch">
+        <input type="checkbox" id="tog-ocr">
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row sub" id="sub-zip">
+      <span class="label">Package images in ZIP</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-zip" checked>
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+    <div class="row" id="sub-zip-files">
+      <span class="label">ZIP non-image files</span>
+      <label class="switch">
+        <input type="checkbox" id="tog-zip-files" checked>
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+  </details>
+
+  <details class="group" id="grp-library">
+    <summary>Library</summary>
     <div class="row" id="lib-account-row">
       <span class="label" id="lib-account-label" style="color:#7a7a7a;font-size:11px;">Detecting account…</span>
     </div>
@@ -394,6 +388,34 @@
         transition:background 0.15s;
       ">↓ Export full library (ZIP)</button>
     </div>
+  </details>
+
+  <details class="group" id="grp-transcripts">
+    <summary>Transcripts</summary>
+    <div class="row">
+      <button id="btn-import" style="width:100%;padding:6px;background:#2a2a2a;color:#c8c8c8;border:1px solid #333;border-radius:5px;cursor:pointer;font-size:12px;">Clean up an old transcript</button>
+    </div>
+  </details>
+
+  <details class="group" id="grp-tweaks">
+    <summary>Tweaks</summary>
+    <div class="row">
+      <span class="label">Keep mic active when switching tabs <span class="slow-note">(spoofs tab visibility)</span></span>
+      <label class="switch">
+        <input type="checkbox" id="tog-stt-persist">
+        <div class="switch-track"></div>
+        <div class="switch-thumb"></div>
+      </label>
+    </div>
+  </details>
+
+  <div id="dev-section" style="display:none;">
+    <div class="section-label" style="color:#7a6030;">
+      <span style="background:#3a2800;color:#c8902a;border-radius:3px;padding:1px 5px;font-size:9px;letter-spacing:0.1em;margin-right:5px;">DEV</span>Experimental
+    </div>
+    <div class="row">
+      <span class="label" style="color:#5a5a5a;font-size:11px;">Nothing experimental right now</span>
+    </div>
   </div>
 
   <div class="progress-section">
@@ -404,7 +426,7 @@
   </div>
 
   <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">
-    <span id="version-badge" style="font-size:9px;color:#333;cursor:default;user-select:none;letter-spacing:0.04em;">v8.2.0.2</span>
+    <span id="version-badge" style="font-size:9px;color:#333;cursor:default;user-select:none;letter-spacing:0.04em;">v9.0.0.0</span>
     <div class="status" id="status" style="margin-top:0;"></div>
   </div>
 
