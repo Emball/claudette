@@ -7,7 +7,7 @@ The repo is public. The extension is not on the Chrome Web Store — install is 
 
 **Extension ID:** pinned to `abnjkpfoigcpoheapafkjnnkfeapnilo` by the `key` field in `manifest.json`, so settings (`chrome.storage.sync`) and the library (`chrome.storage.local`) survive reinstalls and path changes. Without the key an unpacked extension's ID depends on its folder path.
 
-**Current version: 9.3.2.0**
+**Current version: 9.3.3.0**
 
 **Version sync:** The version in this file, the `"version"` field in `manifest.json`, and the `#version-badge` text in `popup.html` must always be kept in sync. AGENTS.md and the badge use MAJOR.MINOR.PATCH.MICRO (badge prefixed `v`); manifest.json uses MAJOR.MINOR.PATCH (drop the MICRO). Update all three on every commit.
 
@@ -578,7 +578,7 @@ Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept i
 
 **Sync status** (`chrome.storage.local` key: `sweepStatus`): `{ running, reason, orgId, phase: 'listing' | 'fetching' | 'done' | 'error', done, total, failed, error, startedAt, updatedAt }`. Published after each batch and every 20s by a heartbeat that also keeps the service worker alive; the popup renders it live through `storage.onChanged`. If the worker dies mid-sync, `running` stays set and `resumeInterruptedSync` restarts the sync on the next worker start.
 
-**Auto-sync** (`chrome.storage.local` key: `autoSync`, default false): while enabled, `content.js` requests an `auto` sync on every claude.ai page load, every 10 minutes while the tab stays open, and when the toggle is switched on. Switching browser accounts and loading claude.ai therefore syncs the new account.
+**Auto-sync** (`chrome.storage.local` key: `autoSync`, default false): while enabled, `content.js` requests an `auto` sync on every claude.ai page load, every 10 minutes while the tab stays open, and when the toggle is switched on. Switching browser accounts and loading claude.ai therefore syncs the new account. After an extension reload, an old tab’s auto-sync timer stops when its extension context is invalidated. Refresh the tab to load the updated content script.
 
 `library` is a single storage key holding every account, so each sync, stats call and search loads all of it into memory.
 

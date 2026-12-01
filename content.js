@@ -568,29 +568,41 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 const AUTO_SYNC_INTERVAL_MS = 10 * 60 * 1000;
 let _autoSyncTimer = null;
 
+function stopAutoSync() {
+  clearInterval(_autoSyncTimer);
+  _autoSyncTimer = null;
+}
+
 function requestAutoSync(why) {
   try {
+    if (!chrome.runtime?.id) {
+      stopAutoSync(); // A content script can outlive its extension context after a reload.
+      return false;
+    }
     chrome.runtime.sendMessage({ action: 'sweepAccount', auto: true }, resp => {
-      if (chrome.runtime.lastError) {
-        console.warn('[cce] auto-sync request failed:', chrome.runtime.lastError.message);
+      const error = chrome.runtime?.lastError;
+      if (error?.message === 'Extension context invalidated.') {
+        stopAutoSync();
+        return;
+      }
+      if (error) {
+        console.warn('[cce] auto-sync request failed:', error.message);
         return;
       }
       console.log(`[cce] auto-sync requested (${why}): ${resp?.started ? 'started' : 'already running'}`);
     });
     return true;
   } catch (err) {
-    console.warn('[cce] auto-sync unavailable (extension reloaded?):', err.message);
-    clearInterval(_autoSyncTimer);
-    _autoSyncTimer = null;
+    stopAutoSync();
+    if (err.message !== 'Extension context invalidated.')
+      console.warn('[cce] auto-sync unavailable:', err.message);
     return false;
   }
 }
 
 function applyAutoSync(enabled, why) {
-  clearInterval(_autoSyncTimer);
-  _autoSyncTimer = null;
-  if (!enabled) return;
-  if (!requestAutoSync(why)) return;
+  stopAutoSync();
+  if (!enabled || !requestAutoSync(why)) return;
   _autoSyncTimer = setInterval(() => requestAutoSync('interval'), AUTO_SYNC_INTERVAL_MS);
 }
 
