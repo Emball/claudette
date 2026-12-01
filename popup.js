@@ -412,15 +412,9 @@ btnExportLib.addEventListener('click', () => {
 
 // ── Collapsible groups ────────────────────────────────────────────────────────
 
-const groups = [...document.querySelectorAll('details.group')];
-
-groups.forEach(g => g.addEventListener('toggle', () => {
-  chrome.storage.local.set({ openGroups: groups.filter(x => x.open).map(x => x.id) });
-  if (g.id === 'grp-library' && g.open) initLibraryUI();
-}));
-
-chrome.storage.local.get({ openGroups: [] }, ({ openGroups }) => {
-  groups.forEach(g => { g.open = openGroups.includes(g.id); });
+const libraryGroup = document.getElementById('grp-library');
+libraryGroup.addEventListener('toggle', () => {
+  if (libraryGroup.open) initLibraryUI();
 });
 
 // ── Dev mode ──────────────────────────────────────────────────────────────────

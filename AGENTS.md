@@ -7,7 +7,7 @@ The repo is public. The extension is not on the Chrome Web Store — install is 
 
 **Extension ID:** pinned to `abnjkpfoigcpoheapafkjnnkfeapnilo` by the `key` field in `manifest.json`, so settings (`chrome.storage.sync`) and the library (`chrome.storage.local`) survive reinstalls and path changes. Without the key an unpacked extension's ID depends on its folder path.
 
-**Current version: 9.2.0.0**
+**Current version: 9.2.1.0**
 
 **Version sync:** The version in this file, the `"version"` field in `manifest.json`, and the `#version-badge` text in `popup.html` must always be kept in sync. AGENTS.md and the badge use MAJOR.MINOR.PATCH.MICRO (badge prefixed `v`); manifest.json uses MAJOR.MINOR.PATCH (drop the MICRO). Update all three on every commit.
 
@@ -589,7 +589,7 @@ Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept i
 
 ## Popup Layout
 
-Always visible: output type, your name, header/footer toggle. Everything else sits in collapsible `<details class="group">` sections: Trimming, Thinking & tools, Images & files, Library, Transcripts, Tweaks. Open groups are remembered in `chrome.storage.local` key `openGroups` (array of group ids). Sub-toggle disabling (`.row.sub.disabled`) works the same inside groups.
+Always visible: output type, your name, header/footer toggle. Everything else sits in collapsible `<details class="group">` sections: Trimming, Thinking & tools, Images & files, Library, Transcripts, Tweaks. All groups are collapsed each time the popup opens. Sub-toggle disabling (`.row.sub.disabled`) works the same inside groups.
 
 ## Dev Mode
 
