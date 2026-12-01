@@ -42,11 +42,17 @@ $('file').addEventListener('change', async e => {
 
 $('run').addEventListener('click', () => {
   const src = $('input').value;
+  $('report').hidden = true;
+  $('output').value = '';
+  $('download').disabled = $('copy').disabled = true;
   if (!src.trim()) { $('stats').textContent = 'Nothing to process.'; return; }
   try {
-    const out = retrofitTranscript(src, current);
+    const report = createTrimReport();
+    const out = retrofitTranscript(src, current, report);
     $('output').value = out;
     $('stats').textContent = `${src.length.toLocaleString()} → ${out.length.toLocaleString()} characters (${Math.round(100 - 100 * out.length / src.length)}% smaller)`;
+    $('report-output').value = JSON.stringify(report, null, 2);
+    $('report').hidden = false;
     $('download').disabled = $('copy').disabled = false;
     console.log('[import] processed', src.length, '→', out.length);
   } catch (err) {
@@ -55,13 +61,21 @@ $('run').addEventListener('click', () => {
   }
 });
 
-$('download').addEventListener('click', () => {
-  const url = URL.createObjectURL(new Blob([$('output').value], { type: 'text/markdown' }));
+function downloadText(text, filename, mime) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'transcript_cleaned.md';
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+$('download').addEventListener('click', () => {
+  downloadText($('output').value, 'transcript_cleaned.md', 'text/markdown');
+});
+
+$('download-report').addEventListener('click', () => {
+  downloadText($('report-output').value, 'trim-report.json', 'application/json');
 });
 
 $('copy').addEventListener('click', async () => {

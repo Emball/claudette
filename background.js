@@ -102,7 +102,11 @@ function slimMessage(msg) {
     if (block.type === 'artifact')
       return { type: 'artifact', title: block.title, language: block.language || null, content: block.content || '' };
     if (block.type === 'document')
-      return { type: 'document', name: block.name || block.document?.name || null };
+      return {
+        type: 'document',
+        name: block.name || block.document?.name || null,
+        text: block.text || block.document?.text || block.document?.content || '',
+      };
     if (block.type === 'context')
       return { type: 'context', body: block.body || block.content || block.text || '' };
     return null;

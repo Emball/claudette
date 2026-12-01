@@ -22,12 +22,13 @@ function capText(text) {
   return `${text.slice(0, TOOL_OUTPUT_MAX)}\n[truncated ${text.length - TOOL_OUTPUT_MAX} chars]`;
 }
 
-function toolInputText(input, settings) {
+function toolInputText(input, settings, report) {
   if (!input || typeof input !== 'object') return '';
-  const trunc = settings && settings.truncateEmbedded;
-  if (typeof input.command === 'string')
-    return trunc ? truncateToolInput(input.command) : input.command;
-  return JSON.stringify(trunc ? truncateInputObject(input) : input, null, 2);
+  const command = typeof input.command === 'string';
+  if (!settings.truncateEmbedded) return command ? input.command : JSON.stringify(input, null, 2);
+  const shortened = command ? truncateToolInput(input.command) : JSON.stringify(truncateInputObject(input), null, 2);
+  if (report) recordTrim(report, 'Tool input before rendering', command ? input.command : JSON.stringify(input, null, 2), shortened);
+  return shortened;
 }
 
 // Parts are { text, chained }. A chained part is a prior transcript pasted into
@@ -82,10 +83,12 @@ function safeFence(content) {
   return '`'.repeat(max + 1);
 }
 
-function loadSettings() {
-  return new Promise(resolve =>
-    chrome.storage.sync.get(EXPORTER_DEFAULTS, resolve)
-  );
+async function loadSettings() {
+  const [sync, local] = await Promise.all([
+    chrome.storage.sync.get(EXPORTER_DEFAULTS),
+    chrome.storage.local.get('exportOptions'),
+  ]);
+  return { ...sync, ...local.exportOptions };
 }
 
 // --- Progress reporting ---
@@ -176,7 +179,7 @@ function inferLang(filename, content) {
 
 // --- Image routing ---
 
-async function classifyAndRouteFile(file, images, settings, imageIndex, imageTotal) {
+async function classifyAndRouteFile(file, images, settings, imageIndex, imageTotal, imagePrefix) {
   // Support both live API response (preview_asset.url) and slimmed library cache (preview_path)
   const rawUrl = file.preview_asset?.url || file.preview_url || file.preview_path || null;
   const previewUrl = rawUrl
@@ -216,7 +219,7 @@ async function classifyAndRouteFile(file, images, settings, imageIndex, imageTot
   if (result.tier === 'save' && result.blob) {
     const ext   = result.blob.type.split('/')[1] || 'webp';
     const iname = dedupeName(
-      file.file_name || `image_${images.length + 1}.${ext}`,
+      imagePrefix + (file.file_name || `image_${images.length + 1}.${ext}`),
       new Set(images.map(i => i.filename.toLowerCase())),
       true
     );
@@ -230,7 +233,7 @@ async function classifyAndRouteFile(file, images, settings, imageIndex, imageTot
 
 // --- Content block renderer ---
 
-async function contentBlocksToParts(blocks, images, nonImageFiles, settings, imgCounters, isHuman) {
+async function contentBlocksToParts(blocks, nonImageFiles, settings, isHuman, exportState) {
   if (!Array.isArray(blocks)) return [];
   const parts = [];
   const add = text => parts.push({ text });
@@ -268,7 +271,9 @@ async function contentBlocksToParts(blocks, images, nonImageFiles, settings, img
       const title = block.title || name;
       add(`> **${title}**`);
       if (settings.toolContent) {
-        const input = capText(toolInputText(block.input, settings).trim());
+        const raw = toolInputText(block.input, settings, exportState.report).trim();
+        const input = capText(raw);
+        recordTrim(exportState.report, 'Tool input size limit', raw, input);
         if (input) { const f = safeFence(input); add(`${f}\n${input}\n${f}`); }
       }
       continue;
@@ -277,8 +282,9 @@ async function contentBlocksToParts(blocks, images, nonImageFiles, settings, img
     if (block.type === 'tool_result') {
       if (!settings.toolSummaries || !settings.toolContent) continue;
       if (!settings.includeBash && (block.name || '').toLowerCase().includes('bash')) continue;
-      let output = toolResultText(block).trim();
-      output = capText(output);
+      const raw = toolResultText(block).trim();
+      const output = capText(raw);
+      recordTrim(exportState.report, 'Tool output size limit', raw, output);
       if (output) { const f = safeFence(output); add(`*<Output>*\n${f}\n${output}\n${f}`); }
       continue;
     }
@@ -307,6 +313,8 @@ async function contentBlocksToParts(blocks, images, nonImageFiles, settings, img
         add(`*<File not exported: ${name} (no extractable text)>*`);
         continue;
       }
+      const pinned = pinDocument(exportState, name, text);
+      if (pinned) { add(pinned); continue; }
       const chained = isHuman ? splitChained(text) : null;
       if (chained) { parts.push(...chainedParts(chained, settings)); continue; }
       const lang  = inferLang(name, text);
@@ -333,14 +341,14 @@ async function contentBlocksToParts(blocks, images, nonImageFiles, settings, img
 
 // --- Message renderer ---
 
-async function messageToText(msg, images, nonImageFiles, settings, imgCounters) {
+async function messageToText(msg, images, nonImageFiles, settings, imgCounters, exportState) {
   const userLabel = (settings.userName || 'User').trim() || 'User';
   const isHuman = msg.sender === 'human';
   const role = isHuman ? `**${userLabel}:**` : '**Claude:**';
   const parts = [];
 
   if (Array.isArray(msg.content)) {
-    parts.push(...await contentBlocksToParts(msg.content, images, nonImageFiles, settings, imgCounters, isHuman));
+    parts.push(...await contentBlocksToParts(msg.content, nonImageFiles, settings, isHuman, exportState));
   } else if (typeof msg.content === 'string') {
     parts.push(...plainTextParts(msg.content, isHuman, settings));
   } else if (msg.text) {
@@ -367,7 +375,7 @@ async function messageToText(msg, images, nonImageFiles, settings, imgCounters) 
       const total = imgCounters.total;
       let rendered;
       try {
-        rendered = await classifyAndRouteFile(file, images, settings, idx, total);
+        rendered = await classifyAndRouteFile(file, images, settings, idx, total, exportState.imagePrefix);
       } catch(e) {
         console.error('[exporter] classifyAndRouteFile threw:', e);
         rendered = `*<Screenshot: ${name}>*\n\`\`\`\nprocessing failed\n\`\`\``;
@@ -381,6 +389,8 @@ async function messageToText(msg, images, nonImageFiles, settings, imgCounters) 
         continue;
       }
 
+      const pinned = rawName && pinDocument(exportState, name, content);
+      if (pinned) { parts.push({ text: pinned }); continue; }
       const chained = isHuman ? splitChained(content) : null;
       if (chained) { parts.push(...chainedParts(chained, settings)); continue; }
 
@@ -430,7 +440,25 @@ function frameHeader(conv, settings, imgCounters) {
   return lines.join('\n');
 }
 
-async function conversationToText(conv, settings) {
+function exportSection(label, content) {
+  const fence = safeFence(content);
+  return `[Claudette ${label}]\n${fence}\n${content}\n${fence}`;
+}
+
+function pinDocument(state, name, text) {
+  if (!state.pinNames.has(name.toLowerCase())) return null;
+  const label = name.replace(/[\r\n]+/g, ' ');
+  let versions = state.pinned.get(label);
+  if (!versions) state.pinned.set(label, versions = new Set());
+  versions.add(text);
+  return `*<Pinned file: ${label} (see appendix)>*`;
+}
+
+async function conversationToText(conv, settings, { imagePrefix = '', report } = {}) {
+  const exportState = {
+    imagePrefix, report, pinned: new Map(),
+    pinNames: new Set((settings.pinnedFilenames || '').split('\n').map(name => name.trim().toLowerCase()).filter(Boolean)),
+  };
   const images        = [];
   const nonImageFiles = [];
   const chain         = buildMessageChain(conv);
@@ -450,11 +478,28 @@ async function conversationToText(conv, settings) {
   const lines = [];
   for (let i = 0; i < chain.length; i++) {
     reportProgress('message', i, chain.length, conv.name || conv.uuid);
-    lines.push(await messageToText(chain[i], images, nonImageFiles, settings, imgCounters));
+    lines.push(await messageToText(chain[i], images, nonImageFiles, settings, imgCounters, exportState));
   }
 
-  const body = processTranscript(lines.join('\n\n'), settings);
-  const text = settings.exportFraming ? `${frameHeader(conv, settings, imgCounters)}\n\n${body}\n\n${FRAME_FOOTER}` : body;
+  const body = processTranscript(lines.join('\n\n'), settings, report);
+  const instructions = settings.exportInstructions?.trim()
+    ? exportSection('Export Instructions', settings.exportInstructions)
+    : '';
+  const instructionsFirst = settings.instructionsPosition === 'start';
+  const sections = [
+    settings.exportFraming ? frameHeader(conv, settings, imgCounters) : '',
+    instructionsFirst ? instructions : '',
+    body,
+  ];
+  for (const [name, versions] of exportState.pinned) {
+    for (const text of versions) {
+      sections.push(exportSection(`Pinned Document: ${name}`, text));
+      if (settings.zipFiles) addNonImageFile(nonImageFiles, name, text);
+    }
+  }
+  if (!instructionsFirst) sections.push(instructions);
+  if (settings.exportFraming) sections.push(FRAME_FOOTER);
+  const text = sections.filter(Boolean).join('\n\n');
   console.log(`[exporter] rendered ${chain.length} messages, ${images.length} images, ${nonImageFiles.length} files`);
   reportProgress('done', chain.length, chain.length, conv.name || conv.uuid);
   return { text, images, nonImageFiles };
@@ -467,9 +512,22 @@ function buildZip(title, text, ext, images, nonImageFiles, settings) {
   zip.file(`${title}.${ext}`, text);
   if (settings.zip && images.length > 0)
     images.forEach(img => zip.file(img.filename, img.blob));
-  if (settings.zipFiles && nonImageFiles.length > 0)
-    nonImageFiles.forEach(f => zip.file(f.filename, f.content));
+  if (settings.zipFiles) addZipDocuments(zip, nonImageFiles);
   return zip;
+}
+
+function zipFilenames(zip) {
+  return new Set(Object.keys(zip.files).map(name => name.toLowerCase()));
+}
+
+function addZipDocuments(zip, documents) {
+  const names = zipFilenames(zip);
+  for (const { filename, content } of documents) zip.file(dedupeName(filename, names, true), content);
+}
+
+function addTrimReport(zip, reports) {
+  const name = dedupeName('trim-report.json', zipFilenames(zip), true);
+  zip.file(name, JSON.stringify({ transcripts: reports }, null, 2));
 }
 
 async function triggerDownload(blob, filename) {
@@ -490,8 +548,9 @@ async function exportSingle(conv, settingsOverride) {
   const title    = chatTitle(conv);
   console.log(`[exporter] exporting single: ${conv.uuid}`);
 
-  const { text, images, nonImageFiles } = await conversationToText(conv, settings);
-  const needsZip = (images.length > 0 && settings.zip) || (nonImageFiles.length > 0 && settings.zipFiles);
+  const report = settings.includeTrimReport ? createTrimReport() : null;
+  const { text, images, nonImageFiles } = await conversationToText(conv, settings, { report });
+  const needsZip = report || (images.length > 0 && settings.zip) || (nonImageFiles.length > 0 && settings.zipFiles);
 
   if (!needsZip) {
     await triggerDownload(new Blob([text], { type: 'text/plain' }), `${title}.${ext}`);
@@ -500,6 +559,7 @@ async function exportSingle(conv, settingsOverride) {
   }
 
   const zip  = buildZip(title, text, ext, images, nonImageFiles, settings);
+  if (report) addTrimReport(zip, [{ file: `${title}.${ext}`, ...report }]);
   const blob = await zip.generateAsync({ type: 'blob' });
   await triggerDownload(blob, `${title}.zip`);
   console.log(`[exporter] single done (zip): ${title}.zip`);
@@ -509,7 +569,7 @@ async function exportBulk(results, settingsOverride, opts = {}) {
   const settings = settingsOverride || await loadSettings();
   const format   = settings.format || 'md';
 
-  if (results.length === 1 && results[0].success && results[0].data)
+  if (!opts.zipName && results.length === 1 && results[0].success && results[0].data)
     return exportSingle(results[0].data, settings);
 
   console.log(`[exporter] bulk export: ${results.length} results`);
@@ -517,6 +577,8 @@ async function exportBulk(results, settingsOverride, opts = {}) {
   const zip = new JSZip();
   let ok = 0, fail = 0;
   const usedTitles = new Set();
+  const reports = [];
+  const documents = [];
 
   try {
     for (let ri = 0; ri < results.length; ri++) {
@@ -532,20 +594,15 @@ async function exportBulk(results, settingsOverride, opts = {}) {
       }
       const conv   = result.data;
       const title  = dedupeName(chatTitle(conv), usedTitles, false);
-      let { text, images, nonImageFiles } = await conversationToText(conv, settings);
-      // Prefix image/file names with conv title to avoid collisions in flat ZIP root
-      images = images.map(img => {
-        const prefixed = `${title}_${img.filename}`;
-        for (const kind of ['Photo', 'Screenshot'])
-          text = text.replaceAll(`*<${kind}: ${img.filename}>*`, `*<${kind}: ${prefixed}>*`);
-        return { ...img, filename: prefixed };
-      });
-      nonImageFiles = nonImageFiles.map(f => ({ ...f, filename: `${title}_${f.filename}` }));
-      zip.file(`${title}.${ext}`, text);
+      const report = settings.includeTrimReport ? createTrimReport() : null;
+      const { text, images, nonImageFiles } = await conversationToText(conv, settings, { imagePrefix: `${title}_`, report });
+      const filename = `${title}.${ext}`;
+      zip.file(filename, text);
       if (settings.zip && images.length > 0)
         images.forEach(img => zip.file(img.filename, img.blob));
       if (settings.zipFiles && nonImageFiles.length > 0)
-        nonImageFiles.forEach(f => zip.file(f.filename, f.content));
+        for (const f of nonImageFiles) documents.push({ filename: `${title}_${f.filename}`, content: f.content });
+      if (report) reports.push({ file: filename, ...report });
       ok++;
     }
   } finally {
@@ -553,6 +610,8 @@ async function exportBulk(results, settingsOverride, opts = {}) {
   }
 
   console.log(`[exporter] bulk: ${ok} ok, ${fail} failed`);
+  addZipDocuments(zip, documents);
+  if (reports.length) addTrimReport(zip, reports);
   reportProgress('zipping', ok + fail, results.length, 'Packaging ZIP…');
   const blob = await zip.generateAsync({ type: 'blob' });
   await triggerDownload(blob, opts.zipName || `claude_export_${Date.now()}.zip`);

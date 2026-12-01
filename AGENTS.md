@@ -7,7 +7,7 @@ The repo is public. The extension is not on the Chrome Web Store — install is 
 
 **Extension ID:** pinned to `abnjkpfoigcpoheapafkjnnkfeapnilo` by the `key` field in `manifest.json`, so settings (`chrome.storage.sync`) and the library (`chrome.storage.local`) survive reinstalls and path changes. Without the key an unpacked extension's ID depends on its folder path.
 
-**Current version: 9.1.0.0**
+**Current version: 9.2.0.0**
 
 **Version sync:** The version in this file, the `"version"` field in `manifest.json`, and the `#version-badge` text in `popup.html` must always be kept in sync. AGENTS.md and the badge use MAJOR.MINOR.PATCH.MICRO (badge prefixed `v`); manifest.json uses MAJOR.MINOR.PATCH (drop the MICRO). Update all three on every commit.
 
@@ -403,10 +403,14 @@ Text already carrying a truncation marker is never re-truncated, and the pipelin
 
 **Import page** (`transcript.html`, opened from the popup): loads or pastes an old export, `retrofitTranscript` = `unwrapTranscripts` (removes fence/label wrappers around pasted prior transcripts) + `processTranscript`, with per-run toggles defaulting to the saved settings.
 
+**Pinned documents and instructions:** Under **Transcripts**, enter the exact attachment or document filenames to pin, one per line, matched without regard to case. The transcript points to an appendix after the chat body, where each distinct version is preserved at full length. With **ZIP non-image files** enabled, pinned documents also go into the archive. Optional instructions go before or after the chat body as selected. The footer, when enabled, follows the entire export. Pinned documents and instructions are also included in clipboard copies. Import and transcript weaving preserve their fenced contents. These options are stored together in `chrome.storage.local` under `exportOptions`.
+
+**Trim report:** The transcript cleanup page shows a downloadable report for each run. **Include trim report in ZIP** adds a JSON report to downloads, including single-chat exports. The report contains character counts for the chat body, operation counts and character deltas by rule, and review counts and up to 50 review locations. Export-time tool caps are listed separately from the chat-body character totals. Review lines refer to the input to the block pass, after repeated-session processing. The report includes no excerpts. Previously truncated or unavailable source material requires an intact export or source chat for comparison.
+
 **ZIP structure:**
 - Single export, no images → bare `.md`/`.txt`
 - Single export with images or files (and the matching ZIP toggle on) → ZIP with `{title}.md` and the attachments, all at the ZIP root (no subfolders)
-- Bulk export (2+ convos) → one flat ZIP `claude_export_{timestamp}.zip`: a `{title}.md` per conversation, attachments at the root prefixed `{title}_` with the `*<Photo/Screenshot: …>*` labels renamed to match. Markdown image links are never emitted. A single result is routed to the single export.
+- Bulk export (2+ convos) → one flat ZIP `claude_export_{timestamp}.zip`: a `{title}.md` per conversation, attachments at the root prefixed `{title}_` with the `*<Photo/Screenshot: …>*` labels renamed to match. Markdown image links are never emitted. A single result is routed to the single export when there is no caller-specified ZIP filename.
 - Name collisions (case-insensitive) get `_2`, `_3` suffixes: duplicate chat titles in a bulk ZIP, and same-named images or files within a chat. A file repeated with identical name and content is stored once.
 
 ---
@@ -563,7 +567,7 @@ screenshot (score < 2):
 }
 ```
 
-Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept in full: `text`, `thinking` (with summaries), `artifact` content, `context` bodies. `tool_use` keeps name, title and `input` (string fields capped at 100,000 chars, oversized object fields dropped, both logged); `tool_result` is dropped; `document` blocks keep only their name. Attachments drop blobs and thumbnails, keep `preview_path` (query string stripped) and image dimensions, and non-image attachments keep `extracted_content`. Library exports with `toolContent` on render tool inputs but never results. Chats synced before inputs were stored have none until that account is cleared and synced again. Entries carry no `current_leaf_message_uuid`, so library exports render every stored branch in flat order. Decompress with `decompress(entry.messages_z)`.
+Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept in full: `text`, `thinking` (with summaries), `artifact` content, `context` bodies. `tool_use` keeps name, title and `input` (string fields capped at 100,000 chars, oversized object fields dropped, both logged); `tool_result` is dropped; `document` blocks keep their name and available text in new or refreshed entries. Attachments drop blobs and thumbnails, keep `preview_path` (query string stripped) and image dimensions, and non-image attachments keep `extracted_content`. Library exports with `toolContent` on render tool inputs but never results. Chats synced before inputs were stored have none until that account is cleared and synced again. Entries carry no `current_leaf_message_uuid`, so library exports render every stored branch in flat order. Decompress with `decompress(entry.messages_z)`.
 
 **Sync flow:** `sweepAccount` (the popup button, or `auto: true` from `content.js`) calls `startSync` and replies `{started, alreadyRunning}` immediately. `syncAccount` runs detached from the message channel, so closing the popup cannot interrupt it, and only one sync runs at a time. It detects the logged-in account, lists all its chats (paginated), and fetches those missing from the library or whose `updated_at` differs from the stored copy, in batches of 20 in parallel with starts staggered by 200ms. The library is written after each batch. Chats deleted on claude.ai stay archived. A chat that fails to fetch is skipped and retried on the next sync (`sweepDone` stays false). Manual syncs always run and report errors; `auto` syncs are skipped when that account's `sweepCompletedAt` is under 10 minutes old, and stay silent when no account is logged in.
 

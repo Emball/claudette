@@ -151,6 +151,43 @@ makeToggle(togBashReads, 'filterBashReads');
 makeToggle(togDedupSessions, 'dedupSessions');
 makeToggle(togTrimNoise, 'trimNoise');
 btnImport.addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('transcript.html') }));
+const exportOptions = document.getElementById('export-options');
+const pinNames = document.getElementById('pinned-filenames');
+const instructions = document.getElementById('export-instructions');
+const instructionsPosition = document.getElementById('instructions-position');
+const includeTrimReport = document.getElementById('include-trim-report');
+const saveExportOptions = document.getElementById('save-export-options');
+
+chrome.storage.local.get('exportOptions').then(({ exportOptions: saved = {} }) => {
+  pinNames.value = saved.pinnedFilenames || '';
+  instructions.value = saved.exportInstructions || '';
+  instructionsPosition.value = saved.instructionsPosition === 'start' ? 'start' : 'end';
+  includeTrimReport.checked = !!saved.includeTrimReport;
+  saveExportOptions.disabled = false;
+}).catch(err => {
+  console.error('[popup] could not load export options:', err);
+  flash('Could not load export options');
+});
+
+exportOptions.addEventListener('submit', async event => {
+  event.preventDefault();
+  saveExportOptions.disabled = true;
+  try {
+    await chrome.storage.local.set({ exportOptions: {
+      pinnedFilenames: pinNames.value,
+      exportInstructions: instructions.value,
+      instructionsPosition: instructionsPosition.value,
+      includeTrimReport: includeTrimReport.checked,
+    } });
+    flash('Export options saved');
+  } catch (err) {
+    console.error('[popup] could not save export options:', err);
+    flash('Could not save export options');
+  } finally {
+    saveExportOptions.disabled = false;
+  }
+});
+
 makeToggle(togImages,   'images', updateSubRows);
 makeToggle(togOcr,      'ocr');
 makeToggle(togZip,      'zip');

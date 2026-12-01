@@ -38,7 +38,64 @@ const CLAUDE_TURN_RE       = /^\*\*Claude:\*\* /;
 const TURN_RE              = /^\*\*[^*\n]{1,40}:\*\* /;
 const FENCE_OPEN_RE        = /^(\*\*[^*\n]{1,40}:\*\* )?(`{3,})[^`\r]*\r?$/;
 const THINK_LINE_RE        = /^> \*(?!\*)[^\n]*\*\s*$/;
+const EXPORT_SECTION_RE = /^\[Claudette (?:Export Instructions|Pinned Document: .*)\]$/;
+const EXPORT_SECTION_TOKEN_RE = /^\0claudette-section-+\d+\0$/;
 const READ_STUB            = '[repeat read of already-shown content omitted]';
+
+function createTrimReport() {
+  return { inputChars: 0, outputChars: 0, changes: {}, review: {}, reviewItems: [] };
+}
+
+function recordTrim(report, rule, before, after, count = 1) {
+  if (!report || before === after) return;
+  const change = report.changes[rule] ??= { count: 0, charsRemoved: 0 };
+  change.count += count;
+  change.charsRemoved += before.length - after.length;
+}
+
+function flagTrimReview(report, reason, line) {
+  if (!report) return;
+  report.review[reason] = (report.review[reason] || 0) + 1;
+  if (report.reviewItems.length < 50) report.reviewItems.push({ reason, line });
+}
+
+// Fenced export sections use a fence longer than any run of backticks in
+// their contents. Keep them intact when cleaning or weaving an older export.
+function protectExportSections(text) {
+  if (!text.includes('[Claudette Export Instructions]') && !text.includes('[Claudette Pinned Document: '))
+    return { text, sections: [] };
+  const lines = text.split('\n');
+  const sections = [];
+  let prefix = '\0claudette-section-';
+  while (text.includes(prefix)) prefix += '-';
+  const out = [];
+  let ordinaryFence = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/\r$/, '');
+    if (ordinaryFence && (CHAIN_HEADER_LINE_RE.test(line) || CHAIN_FOOTER_RE.test(line) || CLAUDE_TURN_RE.test(line)))
+      ordinaryFence = null;
+    const fence = lines[i + 1]?.replace(/\r$/, '');
+    if (!ordinaryFence && EXPORT_SECTION_RE.test(line) && /^`{3,}$/.test(fence || '')) {
+      let end = i + 2;
+      while (end < lines.length && lines[end].replace(/\r$/, '') !== fence) end++;
+
+      if (end < lines.length) {
+        const key = prefix + sections.length + '\0';
+        sections.push([key, lines.slice(i, end + 1).join('\n')]);
+        out.push(key);
+        i = end;
+        continue;
+      }
+    }
+    if (ordinaryFence) {
+      if (line === ordinaryFence) ordinaryFence = null;
+    } else {
+      ordinaryFence = line.match(FENCE_OPEN_RE)?.[2] || null;
+    }
+    out.push(lines[i]);
+  }
+  return { text: out.join('\n'), sections };
+}
 
 // --- Truncation ---
 
@@ -255,14 +312,14 @@ function turnKey(lines, start, end) {
   return t.slice(0, 160);
 }
 
-function dedupTurnRuns(text) {
+function dedupTurnRuns(text, report) {
   const lines = text.split('\n');
   const mask = fenceMask(lines);
   const turns = [];
   let cur = null;
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i].replace(/\r$/, '');
-    const boundary = !mask[i] && (CHAIN_HEADER_LINE_RE.test(l) || CHAIN_FOOTER_RE.test(l));
+    const boundary = !mask[i] && (CHAIN_HEADER_LINE_RE.test(l) || CHAIN_FOOTER_RE.test(l) || EXPORT_SECTION_TOKEN_RE.test(l));
     const opener = TURN_RE.test(l) && FENCE_OPEN_RE.test(l) && (i === 0 || !mask[i - 1]);
     const turnStart = TURN_RE.test(l) && (!mask[i] || opener);
     if (boundary) { if (cur) { cur.end = i; turns.push(cur); cur = null; } continue; }
@@ -296,7 +353,9 @@ function dedupTurnRuns(text) {
   let pos = 0;
   for (const d of drops) {
     out.push(...lines.slice(pos, d.start));
-    out.push(`[${d.n} turns already included above — omitted]`, '');
+    const replacement = `[${d.n} turns already included above — omitted]`;
+    out.push(replacement, '');
+    if (report) recordTrim(report, 'Repeated session turns', lines.slice(d.start, d.end).join('\n'), replacement, d.n);
     console.log(`[transcript] dropped ${d.n} repeated turns (lines ${d.start}-${d.end})`);
     pos = d.end;
   }
@@ -311,7 +370,7 @@ function onlyBlank(arr, from, to) {
   return true;
 }
 
-function blockPass(text, s) {
+function blockPass(text, s, report) {
   const lines = text.split('\n');
   const out = [];
   const seen = [];
@@ -342,9 +401,14 @@ function blockPass(text, s) {
     let j = i + 1;
     while (j < lines.length && lines[j].replace(/\r$/, '') !== m[2]
            && !CHAIN_FOOTER_RE.test(lines[j]) && !CHAIN_HEADER_LINE_RE.test(lines[j])
-           && !CLAUDE_TURN_RE.test(lines[j])) j++;
+           && !CLAUDE_TURN_RE.test(lines[j]) && !EXPORT_SECTION_TOKEN_RE.test(lines[j])) j++;
     const closed = j < lines.length && lines[j].replace(/\r$/, '') === m[2];
-    if (!closed || !kind) { out.push(line); i++; continue; }
+    if (!closed) {
+      flagTrimReview(report, 'Fence left unprocessed', i + 1);
+      out.push(line);
+      i++;
+      continue;
+    }
 
     const body = lines.slice(i + 1, j).join('\n');
     const close = lines[j];
@@ -354,13 +418,16 @@ function blockPass(text, s) {
       const name = isFile ? prev.slice(8, -2) : kind === 'code' ? 'code block' : 'pasted text';
       const lead = kind === 'doc' ? label : (m[1] || '');
       const hasMarker = TRUNC_MARKER_RE.test(body);
+      if (hasMarker) flagTrimReview(report, 'Already truncated block', i + 1);
       const fp = makeFp(body, isFile);
       const eligible = fp.count >= DEDUP_MIN_LINES;
       if (s.dedupDocs && eligible) {
         const hit = matchSeen(fp, seen);
         if (hit) {
           if (kind === 'doc') out.splice(prevIdx);
-          out.push(lead + docTag(name, hit, fp));
+          const tag = docTag(name, hit, fp);
+          out.push(lead + tag);
+          recordTrim(report, 'Repeated documents or code', body, tag);
           console.log(`[transcript] repeated document '${name}' → ${hit.kind}`);
           i = j + 1;
           lastInput = null;
@@ -371,6 +438,10 @@ function blockPass(text, s) {
       const shown = kind === 'code'
         ? (s.truncateCode ? truncateCode(body) : body)
         : (s.truncateDocs && !keepFull ? truncateLines(body) : body);
+      recordTrim(report, kind === 'code' ? 'Code truncation' : 'Document truncation', body, shown);
+      const truncationEnabled = kind === 'code' ? s.truncateCode : s.truncateDocs;
+      if (truncationEnabled && !keepFull && !hasMarker && body.length > TRUNC_MAX_CHARS && shown === body)
+        flagTrimReview(report, 'Long block kept in full', i + 1);
       if (eligible) registerSeen(seen, shownAll, fp, name, 'doc', shown);
       out.push(line, ...shown.split('\n'), close);
       i = j + 1;
@@ -381,6 +452,7 @@ function blockPass(text, s) {
     if (kind === 'input') {
       const shown = s.truncateEmbedded ? truncateToolInput(body) : body;
       out.push(line, ...shown.split('\n'), close);
+      recordTrim(report, 'Tool input truncation', body, shown);
       lastInput = { hdrIdx: prevIdx, label, endOut: out.length, cmd: body };
       i = j + 1;
       continue;
@@ -392,6 +464,7 @@ function blockPass(text, s) {
       const ol = sigLines(shown);
       if (ol.length >= READ_MIN_LINES && containment(ol, shownAll) >= READ_COVER) {
         console.log(`[transcript] dropped repeat read: ${clip(lastInput.cmd, 80)}`);
+        if (report) recordTrim(report, 'Repeat shell reads', [...out.slice(lastInput.hdrIdx), ...lines.slice(i, j + 1)].join('\n'), READ_STUB);
         out.splice(lastInput.hdrIdx);
         out.push(lastInput.label + READ_STUB);
         lastInput = null;
@@ -399,6 +472,7 @@ function blockPass(text, s) {
         continue;
       }
     }
+    recordTrim(report, 'Tool output truncation', body, shown);
     const fp = makeFp(body, false);
     if (fp.count >= DEDUP_MIN_LINES) registerSeen(seen, shownAll, fp, 'output', 'out', shown);
     out.push(line, ...shown.split('\n'), close);
@@ -444,19 +518,32 @@ function trimNoise(text) {
 
 // --- Entry points ---
 
-function processTranscript(text, settings) {
+function processTranscript(text, settings, report) {
   const s = { ...TRANSCRIPT_DEFAULTS, ...settings };
-  let t = String(text || '').replace(/\r\n/g, '\n');
-  if (s.dedupSessions) t = dedupTurnRuns(t);
-  if (s.truncateDocs || s.truncateEmbedded || s.truncateCode || s.dedupDocs || s.filterBashReads) t = blockPass(t, s);
-  if (s.trimNoise) t = trimNoise(t);
+  const source = String(text || '');
+  const protectedText = protectExportSections(source);
+  let t = protectedText.text.replace(/\r\n/g, '\n');
+  if (s.dedupSessions) t = dedupTurnRuns(t, report);
+  if (s.truncateDocs || s.truncateEmbedded || s.truncateCode || s.dedupDocs || s.filterBashReads)
+    t = blockPass(t, s, report);
+  if (s.trimNoise) {
+    const before = t;
+    t = trimNoise(t);
+    recordTrim(report, 'Noise trimming', before, t);
+  }
+  for (const [key, section] of protectedText.sections) t = t.replace(key, () => section);
+  if (report) {
+    report.inputChars = source.length;
+    report.outputChars = t.length;
+  }
   return t;
 }
 
 // Old exports wrapped pasted prior transcripts in fences (and *<Pasted>*/*<File>* labels).
 // Removes those wrappers so sessions read as one continuous transcript.
 function unwrapTranscripts(text) {
-  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  const protectedText = protectExportSections(String(text || ''));
+  const lines = protectedText.text.replace(/\r\n/g, '\n').split('\n');
   const out = [];
   let pendingLabel = null;
   let i = 0;
@@ -496,9 +583,15 @@ function unwrapTranscripts(text) {
     out.push(line);
     i++;
   }
-  return out.join('\n');
+  let result = out.join('\n');
+  for (const [key, section] of protectedText.sections) result = result.replace(key, () => section);
+  return result;
 }
 
-function retrofitTranscript(text, settings) {
-  return processTranscript(unwrapTranscripts(text), settings);
+function retrofitTranscript(text, settings, report) {
+  const unwrapped = unwrapTranscripts(text);
+  if (report) recordTrim(report, 'Pasted transcript wrappers', text.replace(/\r\n/g, '\n'), unwrapped.replace(/\r\n/g, '\n'));
+  const output = processTranscript(unwrapped, settings, report);
+  if (report) report.inputChars = text.length;
+  return output;
 }

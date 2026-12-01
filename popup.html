@@ -56,6 +56,23 @@
       width: 100px;
       text-align: right;
     }
+    .transcript-options {
+      display: grid;
+      gap: 6px;
+      margin: 6px 0;
+    }
+    .transcript-options textarea, .transcript-options select, .transcript-options button {
+      width: 100%;
+      background: #252525;
+      border: 1px solid #404040;
+      border-radius: 5px;
+      color: #e8e8e8;
+      font: inherit;
+      padding: 5px 6px;
+    }
+    .transcript-options textarea { resize: vertical; }
+    .transcript-options button { cursor: pointer; }
+
     .name-input:focus { outline: none; border-color: #555; }
 
     .toggle-group {
@@ -395,6 +412,19 @@
     <div class="row">
       <button id="btn-import" style="width:100%;padding:6px;background:#2a2a2a;color:#c8c8c8;border:1px solid #333;border-radius:5px;cursor:pointer;font-size:12px;">Clean up an old transcript</button>
     </div>
+    <form id="export-options" class="transcript-options">
+      <label class="label" for="pinned-filenames">Pinned filenames (one per line)</label>
+      <textarea id="pinned-filenames" rows="2" placeholder="AGENTS.md"></textarea>
+      <label class="label" for="export-instructions">Export instructions</label>
+      <textarea id="export-instructions" rows="3"></textarea>
+      <label class="label" for="instructions-position">Instructions placement</label>
+      <select id="instructions-position">
+        <option value="end">End of transcript</option>
+        <option value="start">Start of transcript</option>
+      </select>
+      <label class="label"><input type="checkbox" id="include-trim-report"> Include trim report in ZIP</label>
+      <button type="submit" id="save-export-options" disabled>Save export options</button>
+    </form>
   </details>
 
   <details class="group" id="grp-tweaks">
@@ -426,7 +456,7 @@
   </div>
 
   <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">
-    <span id="version-badge" style="font-size:9px;color:#333;cursor:default;user-select:none;letter-spacing:0.04em;">v9.1.0.0</span>
+    <span id="version-badge" style="font-size:9px;color:#333;cursor:default;user-select:none;letter-spacing:0.04em;">v9.2.0.0</span>
     <div class="status" id="status" style="margin-top:0;"></div>
   </div>
 

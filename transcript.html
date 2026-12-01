@@ -19,7 +19,12 @@
   <div id="opts"></div>
   <button id="run">Clean up</button><button id="download" disabled>Download</button><button id="copy" disabled>Copy</button>
   <div id="stats"></div>
-  <textarea id="output" readonly></textarea>
+  <textarea id="output" aria-label="Cleaned transcript" readonly></textarea>
+  <details id="report" hidden>
+    <summary>Trim report</summary>
+    <textarea id="report-output" aria-label="Trim report" readonly></textarea>
+    <button id="download-report">Download trim report</button>
+  </details>
   <script src="transcript.js"></script>
   <script src="transcript_import.js"></script>
 </body>

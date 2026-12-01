@@ -152,34 +152,6 @@ function removeProgressBar(bar) {
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 
-const CONTENT_DEFAULTS = {
-  format:        'md',
-  thinking:      false,
-  toolSummaries: true,
-  includeBash:   false,
-  toolContent:   false,
-  images:        true,
-  ocr:           false,
-  zip:           true,
-  zipFiles:      true,
-  userName:      'User',
-  exportFraming: true,
-  truncateDocs:  true,
-  truncateEmbedded: true,
-  truncateCode:  true,
-  dedupDocs:     true,
-  keepFirstDoc:  false,
-  filterBashReads: true,
-  dedupSessions: true,
-  trimNoise:     true,
-};
-
-function loadContentSettings() {
-  return new Promise(resolve =>
-    chrome.storage.sync.get(CONTENT_DEFAULTS, resolve)
-  );
-}
-
 function sendToBackground(action, extra = {}) {
   return new Promise((resolve, reject) => {
     chrome.runtime.sendMessage({ action, ...extra }, res => {
@@ -268,7 +240,7 @@ async function exportSelected() {
   if (ids.length === 0) { console.warn('[cce] no selected conversations found'); return; }
   const btn = document.querySelector('[data-cce="sel-export"]');
   await runExport(btn, async () => {
-    const settings = await loadContentSettings();
+    const settings = await loadSettings();
     const orgId    = await getOrgId();
     const res      = await sendToBackground('selectedExport', { orgId, convIds: ids });
     await exportBulk(res.results, settings);
@@ -280,7 +252,7 @@ async function exportCurrentChat() {
   if (!convId) { console.warn('[cce] could not get current chat ID from URL'); return; }
   const btn = document.querySelector('[data-cce="chat-export"]');
   await runExport(btn, async () => {
-    const settings = await loadContentSettings();
+    const settings = await loadSettings();
     const orgId    = await getOrgId();
     const res      = await sendToBackground('fetchConversation', { orgId, convId });
     await exportSingle(res.data, settings);
@@ -292,7 +264,7 @@ async function copyCurrentChat() {
   if (!convId) { console.warn('[cce] could not get current chat ID from URL'); return; }
   const btn = document.querySelector('[data-cce="chat-copy"]');
   await runExport(btn, async () => {
-    const settings = await loadContentSettings();
+    const settings = await loadSettings();
     const orgId    = await getOrgId();
     const res      = await sendToBackground('fetchConversation', { orgId, convId });
     // copyChatText lives in exporter.js — falls back to exportSingle text if not defined
@@ -534,7 +506,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
     try {
       await ensureLibs();
-      const settings = await loadContentSettings();
+      const settings = await loadSettings();
       const { total, parts } = await exportLibraryChunks(settings);
       sendResponse({ success: true, total, parts });
     } catch (err) {
