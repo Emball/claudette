@@ -23,11 +23,26 @@
   .snippet { color:#bdbdbd; font-size:13px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
   mark { background:#6b5a1e; color:#fff; border-radius:2px; padding:0 1px; }
   #more { margin:14px 0; }
+  .library-title { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px; }
+  .library-title a, .project-panels a { color:#e8c070; }
+  .project-panels { margin-top:16px; border-top:1px solid #353932; padding-top:10px; }
+  .project-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+  .project-controls form { display:flex; gap:6px; flex-wrap:wrap; }
+  .project-panels input { color:inherit; background:#252723; border:1px solid #41463d; border-radius:6px; padding:7px; font:inherit; }
+  .project-panels details { margin-top:10px; }
+  .project-panels summary { cursor:pointer; color:#d6decf; padding:3px 0; }
+  .project-panels ol { padding-inline-start:26px; }
+  .project-panels small { color:#aaa; margin-inline-start:8px; }
+  .project-card { padding:10px 0; border-bottom:1px solid #353932; }
+  .project-card ol { margin-top:0; }
+  .project-card button { margin-inline-start:6px; }
+  #project-status { display:block; color:#d6decf; margin-top:5px; font-size:12px; }
+  .chat-project { display:block; margin-top:6px; padding:3px 6px; }
   [hidden] { display:none !important; }
 </style>
 </head>
 <body>
-  <h2>Chat library</h2>
+  <div class="library-title"><h2>Chat library</h2><a href="library_backup.html">Backup and restore</a></div>
   <div id="controls">
     <input id="q" type="search" aria-label="Search chats" placeholder='Search titles and transcripts. Use "quotes" for phrases' autofocus>
     <select id="account" aria-label="Filter by account"></select>
@@ -58,10 +73,32 @@
       </select>
     </label>
   </div>
+  <section class="project-panels" aria-label="Library projects">
+    <div class="project-controls">
+      <label for="library-project">Project</label>
+      <select id="library-project"><option value="">All chats</option></select>
+      <form id="create-project">
+        <input id="project-name" name="name" type="text" maxlength="100" required placeholder="New project name" aria-label="New project name">
+        <button id="project-create" type="submit">Create project</button>
+      </form>
+    </div>
+    <div id="project-status" role="status"></div>
+    <details id="project-chains-panel" hidden>
+      <summary id="project-chains-heading">Saved chains</summary>
+      <div id="project-chains"></div>
+    </details>
+    <details>
+      <summary id="legacy-heading">Detected chains</summary>
+      <div id="legacy-chains"></div>
+    </details>
+  </section>
   <div id="status" role="status">Loading library…</div>
   <div id="results"></div>
   <button id="more" hidden>Show more</button>
   <script src="library_data.js"></script>
+  <script src="library_store.js"></script>
+  <script src="library_legacy.js"></script>
+  <script src="library_projects.js"></script>
   <script src="search.js"></script>
 </body>
 </html>

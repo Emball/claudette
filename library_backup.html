@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claudette · Backup and restore</title>
+<style>
+  :root { color-scheme:dark; background:#191b19; color:#e7e8e3; font:15px/1.6 system-ui,sans-serif; }
+  body { margin:24px auto; padding:0 18px; max-width:680px; }
+  a { color:#c2d9af; }
+  h1 { margin:14px 0 6px; font:normal 32px Georgia,serif; }
+  h2 { margin:0; font-size:17px; }
+  p { margin:8px 0; }
+  form { display:grid; gap:10px; margin-top:16px; padding:16px; background:#232720; border:1px solid #3a4038; border-radius:10px; }
+  input, button { padding:7px 10px; border-radius:6px; background:#2b3229; color:inherit; border:1px solid #545d51; font:inherit; }
+  label { display:grid; gap:4px; }
+  button { justify-self:start; cursor:pointer; }
+  button:disabled { opacity:.65; cursor:default; }
+  .status { color:#c1cbb8; margin:0; min-height:1.5em; }
+</style>
+</head>
+<body>
+  <a href="search.html">← Chat library</a>
+  <h1>Backup and restore</h1>
+  <p>Save an encrypted copy of your archived chats, projects, and chains outside the extension. You can keep it on a local drive or in a folder your cloud drive already syncs.</p>
+
+  <form id="backup-form">
+    <h2>Create backup</h2>
+    <label>Backup passphrase (at least 12 characters)
+      <input id="backup-passphrase" type="password" minlength="12" required autocomplete="new-password">
+    </label>
+    <label>Confirm passphrase
+      <input id="backup-confirm" type="password" minlength="12" required autocomplete="new-password">
+    </label>
+    <p>Claudette cannot recover a lost backup passphrase.</p>
+    <button type="submit">Download encrypted backup</button>
+    <p class="status" id="backup-status" role="status"></p>
+  </form>
+
+  <form id="restore-form">
+    <h2>Restore backup</h2>
+    <p>Restore merges with the current library and keeps newer copies of chats and current project assignments.</p>
+    <label>Backup file
+      <input id="backup-file" type="file" accept=".claudette-backup" required>
+    </label>
+    <label>Backup passphrase
+      <input id="restore-passphrase" type="password" required autocomplete="off">
+    </label>
+    <button type="submit">Restore into this library</button>
+    <p class="status" id="restore-status" role="status"></p>
+  </form>
+  <script src="library_store.js"></script>
+  <script src="library_backup_data.js"></script>
+  <script src="library_backup.js"></script>
+</body>
+</html>

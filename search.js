@@ -72,7 +72,7 @@ async function indexOne({ orgId, conv }) {
       files += libraryAttachments(m).length;
       if (text) entries.push({ i, s: m.sender, t: text.toLowerCase() });
     });
-    return { ...metadata, messageCount: msgs.length, chars, files, msgs: entries };
+    return { ...metadata, messageCount: msgs.length, chars, files, msgs: entries, legacyAnchors: legacyAnchors(msgs) };
   } catch (err) {
     failedCount++;
     console.error('[search] failed to decode', orgId, conv.uuid, err);
@@ -85,7 +85,7 @@ async function buildIndex() {
   index = [];
   failedCount = 0;
   statusEl.textContent = 'Loading library…';
-  const stored = await chrome.storage.local.get(['library', 'accountRegistry']);
+  const stored = await chrome.storage.local.get(['library', 'accountRegistry', 'chainState']);
   library = stored.library || {};
   registry = stored.accountRegistry || {};
 
@@ -102,6 +102,7 @@ async function buildIndex() {
   }
 
   populateAccounts();
+  loadProjects(stored.chainState || {}, index);
   ready = true;
   console.log(`[search] index ready: ${index.length} chats, ${failedCount} unreadable`);
   runSearch();
@@ -180,14 +181,15 @@ function runSearch() {
   const org = accountEl.value;
   const sender = senderEl.value;
   for (const e of index) {
-    if (org && e.orgId !== org) continue;
+    if ((org && e.orgId !== org) || !chatVisibleInProject(e, terms.length > 0)) continue;
     const result = matchChat(e, terms, sender);
     if (result) matches.push(result);
   }
   const empty = !index.length;
+  const resultLabel = projectFilterEl.value && !terms.length ? 'standalone chat' : 'chat';
   statusEl.textContent = empty
     ? 'Library is empty. Sync an account from the extension’s Library menu.'
-    : libraryLength(matches.length, 'chat') + (terms.length ? ' matching' : '') +
+    : libraryLength(matches.length, resultLabel) + (terms.length ? ' matching' : '') +
       (org ? ` in ${accountLabel(org)}` : '') +
       (failedCount ? ` · ${libraryLength(failedCount, 'unreadable archive')}` : '');
   sortResults();
@@ -278,6 +280,7 @@ function renderResult({ e, best, terms, titleHits, counts, occurrences, matchedM
     box.append(countsLine);
   }
   if (best) box.append(snip);
+  appendChatProjectControl(box, e);
   resultsEl.append(box);
   if (best) fillSnippet(snip, library[e.orgId][e.uuid].messages_z, best, terms).catch(err => console.error('[search] snippet failed', e.uuid, err));
 }

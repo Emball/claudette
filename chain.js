@@ -129,6 +129,10 @@ function renderNewChain(container, status, catalog, saved) {
   project.placeholder = 'Project folder (optional)';
   project.setAttribute('aria-label', 'Project folder');
   project.maxLength = 100;
+  const projectSuggestions = chainElement('datalist');
+  projectSuggestions.id = 'cce-chain-projects';
+  project.setAttribute('list', projectSuggestions.id);
+  for (const folder of catalog.projects || []) projectSuggestions.append(new Option(folder, folder));
   const name = chainElement('input');
   name.placeholder = 'Chain name';
   name.setAttribute('aria-label', 'Chain name');
@@ -197,7 +201,7 @@ function renderNewChain(container, status, catalog, saved) {
     }
   });
 
-  container.append(project, name, chainElement('h3', 'Recent library chats'), search, recent,
+  container.append(project, projectSuggestions, name, chainElement('h3', 'Recent library chats'), search, recent,
     chainElement('h3', 'Handoff order'), selectedList, save);
   renderSelection();
 }

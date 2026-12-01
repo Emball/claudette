@@ -7,7 +7,7 @@ The repo is public. The extension is not on the Chrome Web Store — install is 
 
 **Extension ID:** pinned to `abnjkpfoigcpoheapafkjnnkfeapnilo` by the `key` field in `manifest.json`, so settings (`chrome.storage.sync`) and the library (`chrome.storage.local`) survive reinstalls and path changes. Without the key an unpacked extension's ID depends on its folder path.
 
-**Current version: 9.5.0.0**
+**Current version: 9.6.0.0**
 
 **Version sync:** The version in this file, the `"version"` field in `manifest.json`, and the `#version-badge` text in `popup.html` must always be kept in sync. AGENTS.md and the badge use MAJOR.MINOR.PATCH.MICRO (badge prefixed `v`); manifest.json uses MAJOR.MINOR.PATCH (drop the MICRO). Update all three on every commit.
 
@@ -37,6 +37,9 @@ transcript.html / transcript_import.js  Import page — applies current settings
 search.html / search.js              Library search, account filters and sorting
 library_chat.html / library_chat.js  Offline archived-conversation reader
 library_data.js                      Shared library decoding and display helpers
+library_store.js                     Shared archive write lock and project helpers
+library_legacy.js / library_projects.js  Legacy paste detection and project organization
+library_backup.html / library_backup*.js  Encrypted backup and merge restore
 library_markdown.js                  Markdown rendering for the offline reader
 vendor/marked.umd.js                 Bundled Marked 17.0.5 lexer (MIT; license alongside)
 chain.js / chain.css                 Chain picker and Claude composer handoff
@@ -591,6 +594,12 @@ Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept i
 
 **Search and reader** (`search.html` / `search.js`, `library_chat.html` / `library_chat.js`): full-text search and browsing across accounts, powered by local storage. Automatic sort uses newest-created first with an empty query. With a query, it ranks by the number of terms in the title, then transcript occurrences, then matching messages. All distinct query terms must appear in the title or indexed messages. Counts are case-insensitive literal occurrences in messages allowed by the sender filter. Titles stay searchable even when an archive is unreadable. Users can pick an explicit primary sort and an optional tie-breaker under **Then by**. Both selectors support dates, account, message count, indexed text length, title, and relevance. Results show account, dates, message count, character count, attachment count, and a highlighted matching excerpt when available. Opening a result launches the offline reader in a separate tab, with Markdown-rendered turns and expandable archived tools, thinking, and documents. The bundled Marked lexer supplies GitHub-flavored Markdown tokens. The reader constructs DOM elements from an allowlist and displays raw HTML as text. Links require an HTTP, HTTPS, or mailto URL; hosted images are linked and saved raster data URLs can render inline. It shows the active branch when recorded and can show all saved branches. Image entries show their saved filenames. The reader provides a separate **Open original on Claude** link for the owning account.
 
+**Projects:** The library groups existing saved chains and individually filed chats under local project names. The Chain picker suggests existing project names. `chainState.projects` stores names and `chainState.projectChats` maps `orgId/convId` to a project. Users can switch projects, file or unfile a standalone chat, and move a saved chain between projects. Search can find a project member whether it is individually filed or part of a saved chain.
+
+**Detected legacy chains:** Locally indexed human turns are compared with distinctive verbatim excerpts from earlier archived conversations. A Claudette export title narrows the candidates and still requires matching content. Unframed pastes need matching human and assistant excerpts, and ambiguous matches are skipped. Unambiguous histories are ordered by observed paste relationships. Branches show individual observed links. These suggestions do not change saved chains or projects. **Confirm chain** saves the selected sequence and uses the first chat's title as the default project name.
+
+**Backup and restore:** **Chat library → Backup and restore** downloads a versioned `.claudette-backup` file outside extension storage. It includes compressed chat records, the account registry, named chains, and project assignments. The extension compresses the snapshot and encrypts it locally with Web Crypto AES-256-GCM, a random 96-bit IV, and a key derived using PBKDF2-SHA-256 (600,000 iterations and a random salt). Users can keep the encrypted file on another drive or in a folder synced by their cloud provider. Restore authenticates the file before merging it under the same cross-context Web Lock used by sync and project writes. Newer chat copies and existing project assignments win conflicts. Transient pending handoffs are excluded.
+
 **`/account` endpoint:** probed at sweep time and by `detectOrgAndAccount` for the email (`email_address` or `email`); failure is caught and the display falls back to the org name.
 
 ---
@@ -614,7 +623,7 @@ The content script marks matching nodes with `data-cce-upgrade-hidden`, reapplie
 
 ## Message Actions
 
-`background.js` handles: `ocr`, `detectOrgId`, `detectOrgAndAccount`, `fetchConversation`, `fetchAllConversations`, `fetchProjects`, `selectedExport`, `bulkExport`, `sweepAccount`, `getLibraryStats`, `clearLibrary`. `chain_background.js` handles `chainCatalog`, `chainCreate`, `chainReadChat`, `chainStartLink`, `chainCancelLink`, and `chainVisit`. `content.js` handles `exportLibraryZip` and sends `sweepAccount` with `auto: true`.
+`background.js` handles: `ocr`, `detectOrgId`, `detectOrgAndAccount`, `fetchConversation`, `fetchAllConversations`, `fetchProjects`, `selectedExport`, `bulkExport`, `sweepAccount`, `getLibraryStats`, `clearLibrary`. `chain_background.js` handles `chainCatalog`, `chainCreate`, `chainReadChat`, `chainStartLink`, `chainCancelLink`, `chainVisit`, and the library project and legacy-confirmation actions. `content.js` handles `exportLibraryZip` and sends `sweepAccount` with `auto: true`.
 
 ---
 

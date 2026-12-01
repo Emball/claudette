@@ -1,6 +1,6 @@
 // background.js — service worker
 
-importScripts('chain_background.js');
+importScripts('library_store.js', 'chain_background.js');
 
 const API_BASE       = 'https://claude.ai/api';
 const FETCH_CONCURRENCY = 3;    // parallel conversation fetches
@@ -270,16 +270,20 @@ function startSync(reason) {
   return true;
 }
 
-let libraryWrites = Promise.resolve();
-
 function mutateLibrary(update) {
-  const operation = libraryWrites.then(async () => {
+  return withArchiveLock(async () => {
     const { library = {} } = await chrome.storage.local.get('library');
     update(library);
     await chrome.storage.local.set({ library });
   });
-  libraryWrites = operation.catch(err => console.error('[bg] library write failed:', err.message));
-  return operation;
+}
+
+function updateAccountRegistry(update) {
+  return withArchiveLock(async () => {
+    const { accountRegistry = {} } = await chrome.storage.local.get('accountRegistry');
+    update(accountRegistry);
+    await chrome.storage.local.set({ accountRegistry });
+  });
 }
 
 function mergeLibraryEntries(orgId, entries) {
@@ -362,7 +366,9 @@ async function syncAccount(reason) {
       .map(c => c.uuid);
 
     if (pending.length) registry[orgId].sweepDone = false;
-    await chrome.storage.local.set({ accountRegistry: registry });
+    await updateAccountRegistry(accounts => {
+      accounts[orgId] = { ...accounts[orgId], ...registry[orgId] };
+    });
 
     let done = allConvs.length - pending.length;
     let failed = 0;
@@ -402,12 +408,12 @@ async function syncAccount(reason) {
       await publish({ done, failed });
     }
 
-    const reg2 = (await chrome.storage.local.get('accountRegistry')).accountRegistry || registry;
-    if (!reg2[orgId]) reg2[orgId] = registry[orgId];
-    reg2[orgId].sweepDone        = failed === 0;
-    reg2[orgId].sweepCompletedAt = Date.now();
-    reg2[orgId].convCount        = Object.keys(have).length;
-    await chrome.storage.local.set({ accountRegistry: reg2 });
+    await updateAccountRegistry(accounts => {
+      const account = accounts[orgId] ??= registry[orgId];
+      account.sweepDone = failed === 0;
+      account.sweepCompletedAt = Date.now();
+      account.convCount = Object.keys(have).length;
+    });
 
     console.log(`[bg] sync ${orgId} complete: ${done} stored, ${failed} failed`);
     await publish({ running: false, phase: 'done', done, failed });
@@ -562,15 +568,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     (async () => {
       try {
         const { orgId } = request;
-        if (orgId) {
-          const { accountRegistry: reg = {} } = await chrome.storage.local.get('accountRegistry');
-          await mutateLibrary(library => { delete library[orgId]; });
-          if (reg[orgId]) { reg[orgId].sweepDone = false; delete reg[orgId].sweepCompletedAt; }
-          await chrome.storage.local.set({ accountRegistry: reg });
-        } else {
-          await mutateLibrary(library => { for (const key of Object.keys(library)) delete library[key]; });
-          await chrome.storage.local.remove('sweepCursor');
-        }
+        await withArchiveLock(async () => {
+          if (!orgId) {
+            await chrome.storage.local.remove(['library', 'sweepCursor']);
+            return;
+          }
+          const { library = {}, accountRegistry = {} } = await chrome.storage.local.get(['library', 'accountRegistry']);
+          delete library[orgId];
+          if (accountRegistry[orgId]) {
+            accountRegistry[orgId].sweepDone = false;
+            delete accountRegistry[orgId].sweepCompletedAt;
+          }
+          await chrome.storage.local.set({ library, accountRegistry });
+        });
         sendResponse({ success: true });
       } catch (err) {
         sendResponse({ success: false, error: err.message });

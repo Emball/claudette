@@ -87,6 +87,18 @@ Open **Library** in the popup to archive and browse chats across accounts. Archi
 
 The Library popup shows storage totals and lets you clear each account's archive.
 
+### Projects and detected chains
+
+Create projects in **Chat library** and file individual chats using the menu on each result. A project can contain standalone chats and saved chains. Expand a saved chain to read its sessions in order.
+
+**Detected chains** suggests links based on matching excerpts from earlier chats pasted into later ones. Review the order and choose **Confirm chain** to save the suggestion. The project name starts with the first chat’s title and can be edited before you confirm.
+
+### Backup and restore
+
+Uninstalling the extension clears the archive stored in that browser profile. Open **Chat library → Backup and restore** to download a passphrase-encrypted backup of your chats, projects, and chains. Keep the file on another drive or move it to a folder your cloud provider already syncs. Keep the passphrase somewhere you can recover it.
+
+After reinstalling, open the same page and select your backup. Restore merges it into your library, keeping newer chat copies and current project assignments.
+
 ## Session chaining
 
 1. Sync the source account so its latest turns are in the library.

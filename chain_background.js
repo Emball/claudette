@@ -6,25 +6,63 @@ const CHAIN_ACTIONS = {
   chainReadChat,
   chainStartLink,
   chainCancelLink,
+  libraryCreateProject,
+  libraryFileChat,
+  libraryMoveChain,
+  libraryConfirmLegacyChain,
 };
 const CHAIN_PENDING_MS = 10 * 60 * 1000;
 const CHAIN_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-let chainWrites = Promise.resolve();
-
 function updateChainState(update) {
-  const operation = chainWrites.then(async () => {
+  return withArchiveLock(async () => {
     const { chainState = {} } = await chrome.storage.local.get('chainState');
-    const state = { chains: {}, recent: {}, pending: {}, ...chainState };
-    const result = update(state);
+    const state = { chains: {}, recent: {}, pending: {}, projects: [], projectChats: {}, ...chainState };
+    const result = await update(state);
     await chrome.storage.local.set({ chainState: state });
     return result;
   });
-  chainWrites = operation.catch(err => console.warn('[chain] state update failed:', err.message));
-  return operation;
 }
 
-function chatKey({ orgId, convId }) {
-  return `${orgId}/${convId}`;
+function addLibraryProject(state, name) {
+  const matching = libraryProjectNames(state).find(project => project.toLowerCase() === name.toLowerCase());
+  if (matching) return matching;
+  state.projects.push(name);
+  return name;
+}
+
+function projectFromState(state, value) {
+  if (value === '') return '';
+  const name = libraryProjectNames(state).find(project => project === value);
+  if (!name) throw new Error('This project is missing. Reload the library and try again.');
+  return name;
+}
+
+async function libraryCreateProject({ name }) {
+  const project = trimmedLibraryName(name);
+  if (!project) throw new Error('Enter a project name.');
+  return updateChainState(state => ({ project: addLibraryProject(state, project) }));
+}
+
+function libraryFileChat({ ref, project }) {
+  return updateChainState(async state => {
+    const { library = {} } = await chrome.storage.local.get('library');
+    readChainChat(library, ref);
+    const name = projectFromState(state, project);
+    const key = archiveChatKey(ref);
+    if (name) state.projectChats[key] = name;
+    else delete state.projectChats[key];
+    return {};
+  });
+}
+
+function libraryMoveChain({ chainId, project }) {
+  return updateChainState(state => {
+    if (!CHAIN_ID.test(chainId) || !state.chains[chainId]) throw new Error('This chain is missing.');
+    const chain = state.chains[chainId];
+    if (chain.project && !state.projects.includes(chain.project)) state.projects.push(chain.project);
+    chain.project = projectFromState(state, project);
+    return {};
+  });
 }
 
 function chatReference(orgId, entry, registry) {
@@ -42,11 +80,11 @@ async function chainCatalog() {
   const chats = Object.entries(library).flatMap(([orgId, entries]) =>
     Object.values(entries).map(entry => {
       const ref = chatReference(orgId, entry, accountRegistry);
-      return { ...ref, openedAt: chainState.recent?.[chatKey(ref)] || 0, updatedAt: entry.updated_at || '' };
+      return { ...ref, openedAt: chainState.recent?.[archiveChatKey(ref)] || 0, updatedAt: entry.updated_at || '' };
     })
   );
   chats.sort((a, b) => b.openedAt - a.openedAt || b.updatedAt.localeCompare(a.updatedAt));
-  return { chats, chains: Object.values(chainState.chains || {}) };
+  return { chats, chains: Object.values(chainState.chains || {}), projects: libraryProjectNames(chainState) };
 }
 
 function readChainChat(library, ref) {
@@ -67,18 +105,43 @@ async function chainReadChat({ ref }) {
   } };
 }
 
-async function chainCreate({ name, project, refs }) {
-  name = typeof name === 'string' ? name.trim().slice(0, 100) : '';
-  project = typeof project === 'string' ? project.trim().slice(0, 100) : '';
-  if (!name || !Array.isArray(refs) || refs.length < 1) throw new Error('Enter a chain name and select at least one chat.');
+async function chainSessions(refs) {
   const { library = {}, accountRegistry = {} } = await chrome.storage.local.get(['library', 'accountRegistry']);
-  const sessions = [...new Map(refs.map(ref => {
-    const session = chatReference(ref.orgId, readChainChat(library, ref), accountRegistry);
-    return [chatKey(session), session];
+  return [...new Map(refs.map(ref => {
+    const entry = readChainChat(library, ref);
+    const session = chatReference(ref.orgId, entry, accountRegistry);
+    return [archiveChatKey(session), session];
   })).values()];
-  const chain = { id: crypto.randomUUID(), name, project, sessions };
-  await updateChainState(state => { state.chains[chain.id] = chain; });
-  return { chain };
+}
+
+async function chainCreate({ name, project, refs }) {
+  name = trimmedLibraryName(name);
+  project = trimmedLibraryName(project);
+  if (!name || !Array.isArray(refs) || !refs.length) throw new Error('Enter a chain name and select at least one chat.');
+  return updateChainState(async state => {
+    const sessions = await chainSessions(refs);
+    const chain = { id: crypto.randomUUID(), name, project: project ? addLibraryProject(state, project) : '', sessions };
+    state.chains[chain.id] = chain;
+    return { chain };
+  });
+}
+
+async function libraryConfirmLegacyChain({ refs, project }) {
+  if (!Array.isArray(refs) || refs.length < 2) throw new Error('A detected chain needs at least two chats.');
+  return updateChainState(async state => {
+    const sessions = await chainSessions(refs);
+    if (sessions.length < 2) throw new Error('A detected chain needs at least two different chats.');
+    const name = trimmedLibraryName(sessions[0].name) || 'Untitled';
+    const sequence = sessions.map(archiveChatKey).join('>');
+    const existing = Object.values(state.chains).find(chain => chain.sessions.map(archiveChatKey).join('>') === sequence);
+    if (existing) return { chain: existing };
+    const projectName = addLibraryProject(state, trimmedLibraryName(project) || name);
+    const last = trimmedLibraryName(sessions.at(-1).name);
+    const chainName = last === name ? name : `${name.slice(0, 48)} → ${last.slice(0, 48)}`;
+    const chain = { id: crypto.randomUUID(), name: chainName, project: projectName, sessions };
+    state.chains[chain.id] = chain;
+    return { chain };
+  });
 }
 
 async function chainStartLink({ chainId, handoffId, refs, targetOrgId }, sender) {
@@ -89,7 +152,7 @@ async function chainStartLink({ chainId, handoffId, refs, targetOrgId }, sender)
   if (orgId !== targetOrgId) throw new Error('The active Claude account changed. Reopen the chain picker.');
   await updateChainState(state => {
     const chain = state.chains[chainId];
-    if (!chain || refs.length !== chain.sessions.length || refs.some((ref, i) => chatKey(ref) !== chatKey(chain.sessions[i])))
+    if (!chain || refs.length !== chain.sessions.length || refs.some((ref, i) => archiveChatKey(ref) !== archiveChatKey(chain.sessions[i])))
       throw new Error('This chain has changed. Open it again and prepare a new handoff.');
     for (const [tabId, pending] of Object.entries(state.pending)) {
       if (Date.now() - pending.startedAt > CHAIN_PENDING_MS) delete state.pending[tabId];
@@ -129,7 +192,7 @@ async function chainVisit({ convId }, sender) {
   const { orgId, email, orgName } = await detectOrgAndAccount();
   const ref = { orgId, convId };
   const pending = await updateChainState(state => {
-    state.recent[chatKey(ref)] = Date.now();
+    state.recent[archiveChatKey(ref)] = Date.now();
     const recent = Object.entries(state.recent).sort((a, b) => b[1] - a[1]).slice(0, 250);
     state.recent = Object.fromEntries(recent);
     const item = state.pending[sender.tab.id];
@@ -157,7 +220,7 @@ async function chainVisit({ convId }, sender) {
         if (current?.handoffId !== pending.handoffId) return {};
         const chain = state.chains[pending.chainId];
         if (!chain) throw new Error('The saved chain is missing.');
-        if (!chain.sessions.some(saved => chatKey(saved) === chatKey(session))) chain.sessions.push(session);
+        if (!chain.sessions.some(saved => archiveChatKey(saved) === archiveChatKey(session))) chain.sessions.push(session);
         delete state.pending[sender.tab.id];
         return { linked: chain.name };
       });
