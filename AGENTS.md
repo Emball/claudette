@@ -1,13 +1,13 @@
 # AGENTS.md
 
 ## Project
-**Claudette** — Chromium extension (Chrome/Edge, Manifest V3). A power-user toolkit for Claude.ai, currently shipping its first module: a full-featured chat exporter. No ads, no telemetry, no external services beyond Claude.ai itself. Loaded as an unpacked extension directly from the repo.
+**Claudette** — Chromium extension (Chrome/Edge, Manifest V3). A power-user toolkit for Claude.ai, with a chat exporter, a local conversation library, and session chaining. No ads, no telemetry, no external services beyond Claude.ai itself. Loaded as an unpacked extension directly from the repo.
 
 The repo is public. The extension is not on the Chrome Web Store — install is manual.
 
 **Extension ID:** pinned to `abnjkpfoigcpoheapafkjnnkfeapnilo` by the `key` field in `manifest.json`, so settings (`chrome.storage.sync`) and the library (`chrome.storage.local`) survive reinstalls and path changes. Without the key an unpacked extension's ID depends on its folder path.
 
-**Current version: 9.3.0.0**
+**Current version: 9.3.1.0**
 
 **Version sync:** The version in this file, the `"version"` field in `manifest.json`, and the `#version-badge` text in `popup.html` must always be kept in sync. AGENTS.md and the badge use MAJOR.MINOR.PATCH.MICRO (badge prefixed `v`); manifest.json uses MAJOR.MINOR.PATCH (drop the MICRO). Update all three on every commit.
 
@@ -597,7 +597,7 @@ Always visible: output type, your name, header/footer toggle. Everything else si
 
 ## Dev Mode
 
-`devMode` and `autoSync` (`chrome.storage.local`, default false). `devMode` toggles when the popup version badge is tapped 4 times within 2 seconds, and shows `#dev-section`. The library was promoted out of it in 9.0.0.0, so the section is currently an empty placeholder; new experimental UI (e.g. session chaining) goes inside it until deliberately promoted. The gate is UI-only: background actions and auto-sync respond regardless. `sttPersist` is not gated.
+`devMode` and `autoSync` (`chrome.storage.local`, default false). `devMode` toggles when the popup version badge is tapped 4 times within 2 seconds, and shows `#dev-section`. The library was promoted out of it in 9.0.0.0, so the section is currently an empty placeholder; new experimental UI can go inside it until deliberately promoted. The gate is UI-only: background actions and auto-sync respond regardless. `sttPersist` is not gated.
 
 ## Message Actions
 
