@@ -7,7 +7,7 @@ The repo is public. The extension is not on the Chrome Web Store — install is 
 
 **Extension ID:** pinned to `abnjkpfoigcpoheapafkjnnkfeapnilo` by the `key` field in `manifest.json`, so settings (`chrome.storage.sync`) and the library (`chrome.storage.local`) survive reinstalls and path changes. Without the key an unpacked extension's ID depends on its folder path.
 
-**Current version: 9.0.0.0**
+**Current version: 9.1.0.0**
 
 **Version sync:** The version in this file, the `"version"` field in `manifest.json`, and the `#version-badge` text in `popup.html` must always be kept in sync. AGENTS.md and the badge use MAJOR.MINOR.PATCH.MICRO (badge prefixed `v`); manifest.json uses MAJOR.MINOR.PATCH (drop the MICRO). Update all three on every commit.
 
@@ -372,12 +372,12 @@ These endpoints are expected to exist based on the API's patterns and Claude.ai'
 |---|---|
 | Screenshot (OCR text found) | `*<Screenshot: name.png>*` + fenced block with extracted text |
 | Screenshot (no text / OCR off) | `*<Screenshot: name.png>*` + fenced block: `no extractable text` |
-| Screenshot (no text, zip=on) | `*<Screenshot: name.png>*` + `![name](./name.png)` |
+| Screenshot (no text, zip=on) | `*<Screenshot: name.png>*` only; the file goes in the ZIP |
 | Uploaded file (with extension) | `*<File: name.ext>*` + fenced block with filename comment + content |
 | Uploaded file (no extension/name) | Rendered inline as plain fenced block, no label, not zipped |
 | Empty file (0 bytes) | Skipped entirely |
 | Pasted text | `*<Pasted>*` + fenced block |
-| Photo (zip=on) | `*<Photo: name.jpg>*` + `![name.jpg](./name.jpg)` |
+| Photo (zip=on) | `*<Photo: name.jpg>*` only; the file goes in the ZIP |
 | Photo (zip=off) | `*<Photo: name.jpg>*` only |
 | Image (images=off) | `*<Image not exported: name>*` |
 | Tool/action header | `> **Action title**` |
@@ -406,7 +406,7 @@ Text already carrying a truncation marker is never re-truncated, and the pipelin
 **ZIP structure:**
 - Single export, no images → bare `.md`/`.txt`
 - Single export with images or files (and the matching ZIP toggle on) → ZIP with `{title}.md` and the attachments, all at the ZIP root (no subfolders)
-- Bulk export (2+ convos) → one flat ZIP `claude_export_{timestamp}.zip`: a `{title}.md` per conversation, attachments at the root prefixed `{title}_` with image links rewritten to match. A single result is routed to the single export.
+- Bulk export (2+ convos) → one flat ZIP `claude_export_{timestamp}.zip`: a `{title}.md` per conversation, attachments at the root prefixed `{title}_` with the `*<Photo/Screenshot: …>*` labels renamed to match. Markdown image links are never emitted. A single result is routed to the single export.
 - Name collisions (case-insensitive) get `_2`, `_3` suffixes: duplicate chat titles in a bulk ZIP, and same-named images or files within a chat. A file repeated with identical name and content is stored once.
 
 ---
@@ -477,7 +477,7 @@ Multi-signal fingerprint scoring — photo vs screenshot — before any OCR runs
 images=off → skip entirely, no placeholder
 
 photo (score ≥ 2):
-  zip=on  → *<Photo: filename>* + ![filename](./filename)
+  zip=on  → *<Photo: filename>* (file saved to ZIP root)
   zip=off → *<Photo: filename>* only
 
 screenshot (score < 2):
@@ -573,7 +573,7 @@ Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept i
 
 `library` is a single storage key holding every account, so each sync, stats call and search loads all of it into memory.
 
-**Export:** `exportLibrary` (background) returns every stored conversation decompressed and sorted by `created_at`, each tagged with `_accountEmail`, `_accountName`, `_orgId`. The popup button sends `exportLibraryZip` to the active claude.ai tab; `content.js` fetches that data and runs `exportBulk` under the current export settings. There is no JSONL output.
+**Export:** the popup button sends `exportLibraryZip` to the active claude.ai tab. `content.js` calls `exportLibraryBegin` (background loads a snapshot of `library`, dropped after 60s idle, and returns the accounts with chat counts), then per account pages `exportLibraryPage` (`{orgId, offset, maxChars}`: chats sorted by `created_at`, decompressed until ~16M characters, each tagged with `_accountEmail`, `_accountName`, `_orgId`) and runs `exportBulk` on each page under the current export settings, one ZIP per page named `claudette_{account}_part{N}.zip`; `exportLibraryEnd` frees the snapshot. Images are fetched only for the logged-in account (other accounts' files need their own session); other accounts export with images off. Chrome may ask once to allow multiple downloads. There is no JSONL output.
 
 **Popup UI:** the Library group (see Popup Layout). Account detection runs the first time the group is opened. Shows the current account, the Auto-sync toggle, a Sync this account now button with a progress bar driven by `sweepStatus`, a stored-size line (`getBytesInUse('library')` plus chat and account counts), an account list with per-account clear (`clearLibrary` with `orgId`; refused while a sync runs; without `orgId` it removes `library` and any legacy `sweepCursor`, not `accountRegistry`), a Search library button (opens `search.html` in a tab), and the export button. `detectOrgAndAccount` runs when the section is first revealed.
 
@@ -593,7 +593,7 @@ Always visible: output type, your name, header/footer toggle. Everything else si
 
 ## Message Actions
 
-`background.js` handles: `ocr`, `detectOrgId`, `detectOrgAndAccount`, `fetchConversation`, `fetchAllConversations`, `fetchProjects`, `selectedExport`, `bulkExport`, `sweepAccount`, `exportLibrary`, `getLibraryStats`, `clearLibrary`. `content.js` handles `exportLibraryZip` and sends `sweepAccount` with `auto: true`.
+`background.js` handles: `ocr`, `detectOrgId`, `detectOrgAndAccount`, `fetchConversation`, `fetchAllConversations`, `fetchProjects`, `selectedExport`, `bulkExport`, `sweepAccount`, `exportLibraryBegin`, `exportLibraryPage`, `exportLibraryEnd`, `getLibraryStats`, `clearLibrary`. `content.js` handles `exportLibraryZip` and sends `sweepAccount` with `auto: true`.
 
 ---
 

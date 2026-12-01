@@ -222,7 +222,7 @@ async function classifyAndRouteFile(file, images, settings, imageIndex, imageTot
     );
     images.push({ filename: iname, blob: result.blob });
     const isPhoto = result.isPhoto;
-    return `*<${isPhoto ? 'Photo' : 'Screenshot'}: ${iname}>*\n![${iname}](./${iname})`;
+    return `*<${isPhoto ? 'Photo' : 'Screenshot'}: ${iname}>*`;
   }
 
   return `*<Screenshot: ${fname}>*\n\`\`\`\nfetch failed\n\`\`\``;
@@ -505,7 +505,7 @@ async function exportSingle(conv, settingsOverride) {
   console.log(`[exporter] single done (zip): ${title}.zip`);
 }
 
-async function exportBulk(results, settingsOverride) {
+async function exportBulk(results, settingsOverride, opts = {}) {
   const settings = settingsOverride || await loadSettings();
   const format   = settings.format || 'md';
 
@@ -521,7 +521,8 @@ async function exportBulk(results, settingsOverride) {
   try {
     for (let ri = 0; ri < results.length; ri++) {
       const result = results[ri];
-      const chatName = result.data?.name || result.uuid || '';
+      const rawName  = result.data?.name || result.uuid || '';
+      const chatName = opts.progressPrefix ? `${opts.progressPrefix} · ${rawName}` : rawName;
       bulkScope = { index: ri, total: results.length, name: chatName, frac: 0 };
       reportProgress('conv', ri, results.length, chatName);
       if (!result.success || !result.data) {
@@ -535,7 +536,8 @@ async function exportBulk(results, settingsOverride) {
       // Prefix image/file names with conv title to avoid collisions in flat ZIP root
       images = images.map(img => {
         const prefixed = `${title}_${img.filename}`;
-        text = text.replaceAll(`./${img.filename}`, `./${prefixed}`);
+        for (const kind of ['Photo', 'Screenshot'])
+          text = text.replaceAll(`*<${kind}: ${img.filename}>*`, `*<${kind}: ${prefixed}>*`);
         return { ...img, filename: prefixed };
       });
       nonImageFiles = nonImageFiles.map(f => ({ ...f, filename: `${title}_${f.filename}` }));
@@ -553,7 +555,7 @@ async function exportBulk(results, settingsOverride) {
   console.log(`[exporter] bulk: ${ok} ok, ${fail} failed`);
   reportProgress('zipping', ok + fail, results.length, 'Packaging ZIP…');
   const blob = await zip.generateAsync({ type: 'blob' });
-  await triggerDownload(blob, `claude_export_${Date.now()}.zip`);
+  await triggerDownload(blob, opts.zipName || `claude_export_${Date.now()}.zip`);
   reportProgress('done', results.length, results.length, 'Done');
   console.log('[exporter] bulk zip downloaded');
 }

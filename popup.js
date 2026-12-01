@@ -367,8 +367,8 @@ btnExportLib.addEventListener('click', () => {
       if (chrome.runtime.lastError) console.error('[popup] library export failed:', chrome.runtime.lastError.message);
       btnExportLib.textContent = '↓ Export full library (ZIP)';
       btnExportLib.disabled = false;
-      if (resp?.success) flash(`Exported ${resp.total} chats`);
-      else flash('Export failed — open a claude.ai tab first');
+      if (resp?.success) flash(`Exported ${resp.total} chats in ${resp.parts} ZIP${resp.parts === 1 ? '' : 's'}`);
+      else flash(resp?.error ? 'Export failed — see console' : 'Export failed — open a claude.ai tab first');
     });
   });
 });

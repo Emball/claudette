@@ -488,7 +488,46 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // ── Library export (triggered from popup) ────────────────────────────────────
 // Popup can't call exportBulk directly (no DOM/URL.createObjectURL).
-// It sends exportLibraryZip here; we fetch all convs from bg and run exportBulk.
+// It sends exportLibraryZip here; we page convs from bg in size-bounded chunks, one ZIP each.
+
+const LIB_EXPORT_MAX_CHARS = 16000000;
+
+function zipSlug(s) {
+  return String(s).replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'account';
+}
+
+async function exportLibraryChunks(settings) {
+  let currentOrg = null;
+  try { currentOrg = await getOrgId(); }
+  catch (err) { console.warn('[cce] library export: could not detect the logged-in account:', err.message); }
+
+  const plan = await sendToBackground('exportLibraryBegin');
+  let total = 0, parts = 0;
+  try {
+    for (const acct of plan.accounts) {
+      const imagesOk = settings.images && acct.orgId === currentOrg;
+      if (settings.images && !imagesOk)
+        console.log(`[cce] library export: images skipped for ${acct.label} (not the logged-in account)`);
+      const s = { ...settings, images: imagesOk };
+      let offset = 0, part = 1;
+      while (offset < acct.count) {
+        const page = await sendToBackground('exportLibraryPage', { orgId: acct.orgId, offset, maxChars: LIB_EXPORT_MAX_CHARS });
+        await exportBulk(page.results, s, {
+          zipName: `claudette_${zipSlug(acct.label)}_part${part}.zip`,
+          progressPrefix: `${acct.label} · part ${part}`,
+        });
+        total += page.results.length;
+        parts++;
+        part++;
+        if (page.nextOffset <= offset) break;
+        offset = page.nextOffset;
+      }
+    }
+  } finally {
+    sendToBackground('exportLibraryEnd').catch(err => console.warn('[cce] exportLibraryEnd failed:', err.message));
+  }
+  return { total, parts };
+}
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.action !== 'exportLibraryZip') return;
@@ -496,10 +535,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     try {
       await ensureLibs();
       const settings = await loadContentSettings();
-      const resp = await sendToBackground('exportLibrary', {});
-      if (!resp?.success) throw new Error(resp?.error || 'exportLibrary failed');
-      await exportBulk(resp.results, settings);
-      sendResponse({ success: true, total: resp.total });
+      const { total, parts } = await exportLibraryChunks(settings);
+      sendResponse({ success: true, total, parts });
     } catch (err) {
       console.error('[cce] exportLibraryZip failed:', err.message);
       sendResponse({ success: false, error: err.message });
