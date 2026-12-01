@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claudette · Archived chat</title>
+<style>
+  :root { color-scheme:dark; font: 15px/1.65 system-ui, sans-serif; background:#191b19; color:#e7e8e3; }
+  body { margin:0; }
+  header { border-bottom:1px solid #3a4038; background:#232720; }
+  .chat-shell { max-width:760px; padding:24px; margin:auto; }
+  .nav { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; font-size:13px; }
+  a { color:#c2d9af; }
+  h1 { margin:20px 0 4px; font:normal clamp(25px, 5vw, 36px)/1.22 Georgia, serif; overflow-wrap:anywhere; }
+  .meta { color:#b0b8aa; font-size:12px; }
+  #messages { display:grid; gap:24px; }
+  .turn { min-width:0; scroll-margin:16px; }
+  .turn.human { padding:16px 20px; margin-inline-start:min(10%, 72px); border-radius:16px 16px 4px 16px; background:#2a3228; }
+  .turn.assistant { padding:0 0 22px; border-bottom:1px solid #393e36; }
+  .turn.match { outline:2px solid #899f7a; outline-offset:6px; border-radius:8px; }
+  .turn-header { display:flex; flex-wrap:wrap; align-items:baseline; gap:10px; margin-bottom:8px; color:#c2d9af; }
+  .turn-header time { color:#b0b8aa; font-size:12px; }
+  .turn-text { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0; }
+  pre { background:#20251f; border:1px solid #3a4038; border-radius:8px; padding:12px; overflow:auto; line-height:1.45; }
+  details { margin:8px 0; background:#232720; padding:8px 12px; border:1px solid #3a4038; border-radius:8px; }
+  summary { color:#c2d9af; cursor:pointer; overflow-wrap:anywhere; }
+  .attachment { display:inline-block; color:#b0b8aa; margin:4px 12px 4px 0; overflow-wrap:anywhere; font-size:13px; }
+  button { background:#2a3228; color:inherit; border:1px solid #4b5547; border-radius:6px; padding:6px 10px; font:inherit; cursor:pointer; }
+  #branch { margin:16px 0 0; font-size:13px; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="chat-shell">
+      <nav class="nav" aria-label="Chat links">
+        <a href="search.html">← Chat library</a>
+        <a id="original" target="_blank" rel="noopener noreferrer" hidden>Open original on Claude</a>
+      </nav>
+      <h1 id="title">Archived chat</h1>
+      <div id="metadata" class="meta"></div>
+      <button id="branch" type="button" hidden></button>
+    </div>
+  </header>
+  <main class="chat-shell">
+    <p id="state" role="status">Loading archived chat…</p>
+    <div id="messages" aria-label="Conversation messages"></div>
+  </main>
+  <script src="library_data.js"></script>
+  <script src="library_chat.js"></script>
+</body>
+</html>

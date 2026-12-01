@@ -310,13 +310,14 @@ function injectChatTopBarButton() {
   );
   if (!shareBtn) return;
 
-  // Wrap both buttons in a single container so nothing can slip between them and Share.
+  // Wrap the extension buttons in a single container so nothing can slip between them and Share.
   // The container is inserted as one unit immediately before Share.
   const wrap = document.createElement('div');
   wrap.setAttribute('data-cce', 'btn-wrap');
   wrap.style.cssText = 'display:inline-flex;gap:0;';
 
   const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
   copyBtn.setAttribute('data-cce', 'chat-copy');
   copyBtn.setAttribute('title', 'Copy this chat to clipboard');
   copyBtn.setAttribute('aria-pressed', 'false');
@@ -325,6 +326,7 @@ function injectChatTopBarButton() {
   copyBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); copyCurrentChat(); });
 
   const exportBtn = document.createElement('button');
+  exportBtn.type = 'button';
   exportBtn.setAttribute('data-cce', 'chat-export');
   exportBtn.setAttribute('title', 'Export this chat');
   exportBtn.setAttribute('aria-pressed', 'false');
@@ -333,6 +335,7 @@ function injectChatTopBarButton() {
   exportBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); exportCurrentChat(); });
 
   wrap.appendChild(copyBtn);
+  wrap.appendChild(makeChainButton(shareBtn.className));
   wrap.appendChild(exportBtn);
   shareBtn.parentElement.insertBefore(wrap, shareBtn);
   console.log('[cce] chat top bar buttons injected');
@@ -383,15 +386,21 @@ function tryInject() {
     _fastStreak = 0;
     _lastShareBtn  = null;
     _lastCancelBtn = null;
+    closeChainPicker();
     document.querySelectorAll('[data-cce]').forEach(el => el.remove());
+    recordChainVisit(getCurrentChatId());
   }
+
+  if (location.pathname === '/new' && !document.querySelector('[data-cce="chat-chain"]'))
+    document.body.append(makeChainButton('cce-chain-float'));
 
   // Chat top bar
   const shareBtn = Array.from(document.querySelectorAll('button')).find(btn =>
     btn.textContent.trim() === 'Share' || btn.textContent.trim().includes('Share')
   );
-  if (shareBtn && (shareBtn !== _lastShareBtn || !document.querySelector('[data-cce="chat-export"]'))) {
+  if (getCurrentChatId() && shareBtn && (shareBtn !== _lastShareBtn || !document.querySelector('[data-cce="chat-export"]'))) {
     _lastShareBtn = shareBtn;
+    closeChainPicker();
     document.querySelectorAll('[data-cce="btn-wrap"], [data-cce="chat-export"], [data-cce="chat-copy"]').forEach(el => el.remove());
     injectChatTopBarButton();
   }
@@ -432,6 +441,8 @@ function onMutation() {
 
 async function init() {
   injectStyles();
+  recordChainVisit(getCurrentChatId());
+  window.addEventListener('focus', () => recordChainVisit(getCurrentChatId()));
   poll();
   const observer = new MutationObserver(onMutation);
   observer.observe(document.body, { childList: true, subtree: true });

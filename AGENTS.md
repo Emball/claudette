@@ -7,7 +7,7 @@ The repo is public. The extension is not on the Chrome Web Store — install is 
 
 **Extension ID:** pinned to `abnjkpfoigcpoheapafkjnnkfeapnilo` by the `key` field in `manifest.json`, so settings (`chrome.storage.sync`) and the library (`chrome.storage.local`) survive reinstalls and path changes. Without the key an unpacked extension's ID depends on its folder path.
 
-**Current version: 9.2.1.0**
+**Current version: 9.3.0.0**
 
 **Version sync:** The version in this file, the `"version"` field in `manifest.json`, and the `#version-badge` text in `popup.html` must always be kept in sync. AGENTS.md and the badge use MAJOR.MINOR.PATCH.MICRO (badge prefixed `v`); manifest.json uses MAJOR.MINOR.PATCH (drop the MICRO). Update all three on every commit.
 
@@ -34,7 +34,11 @@ content.js                           Injected into claude.ai — button injectio
 exporter.js                          Converts raw API data → MD/TXT, packages ZIPs via JSZip
 transcript.js                        Pure text pipeline (truncate, dedup, read filter, unwrap) — no chrome/DOM deps
 transcript.html / transcript_import.js  Import page — applies current settings to an old transcript
-search.html / search.js              Library search page — extension tab, reads the library from chrome.storage.local
+search.html / search.js              Library search, account filters and sorting
+library_chat.html / library_chat.js  Offline archived-conversation reader
+library_data.js                      Shared library decoding and display helpers
+chain.js / chain.css                 Chain picker and Claude composer handoff
+chain_background.js                  Saved chains, visit tracking, handoff verification
 image_classifier.js                  Image fingerprinting + OCR routing, semaphore-based worker pool
 popup.html / popup.js                Settings popup — format/content toggles, export progress mirror, library sync status
 ocr_engine.html                      Hidden iframe page (extension origin) — Tesseract runs here
@@ -397,7 +401,7 @@ These endpoints are expected to exist based on the API's patterns and Claude.ai'
 
 Text already carrying a truncation marker is never re-truncated, and the pipeline is idempotent. An unclosed fence (runs into a `**Claude:**` turn, header, or footer) is left untouched.
 
-**Chained transcripts:** On human messages, a text block, paste, `document`, `context`, or attachment containing a line `[Claudette Chat Export: "..."]` is treated as a prior transcript and emitted bare (no label, no `*<Pasted>*`/`*<File>*` wrapper); text before the header stays under the normal label. Inner header and footer lines stay as session boundaries. The woven text goes through the same pipeline, so dedup works across sessions. Assistant messages are never woven. Pasted exports are the only session-bridging mechanism; the library/registry is not wired into it.
+**Chained transcripts:** Human messages or attachments containing the complete pair of Claudette chain-handoff markers expand the enclosed sessions in chat exports. User text following the closing marker stays in the current turn. Ordinary pasted exports stay as message content. The cleanup page can still unwrap legacy nested transcripts. When building a new handoff from saved sessions, Claudette omits earlier handoff envelopes from those sessions to avoid recursively copying the same history.
 
 **Placeholders:** attachments or document blocks with no extractable text, or `success: false`, render as `*<File not exported: name (reason)>*` and log a warning instead of being skipped.
 
@@ -509,7 +513,7 @@ screenshot (score < 2):
 
 ## UI Injection Points
 
-**Active chat top bar** — Export button and Copy button before the Share button. Visible on `/chat/*`. Export downloads; Copy writes formatted text to clipboard (same rendering pipeline, same settings, no image blobs). Both injected by `injectChatTopBarButton()`.
+**Active chat top bar** — Copy, Chain, and Export before Share, injected by `injectChatTopBarButton()` on `/chat/*`. Export downloads. Copy writes formatted text to the clipboard using the export pipeline. Chain opens the saved-chain picker. A floating Chain button opens the same picker on `/new`, where there is no chat UUID yet.
 
 **Chats page selection bar** (`/chats`) — Export button next to Cancel, visible when conversations are checked. UUIDs extracted by walking from checked `<input[type="checkbox"]>` up to nearest `<a href="/chat/{uuid}">`. Selections go through `exportBulk`, which delegates a single conversation to `exportSingle`.
 
@@ -517,7 +521,7 @@ screenshot (score < 2):
 
 **Cancel button disambiguation:** `findCancelButton()` returns `null` immediately if no checkboxes are checked. The selection bar Cancel only ever appears alongside checked conversations — if nothing is checked, any Cancel on screen belongs to something else (e.g. message edit toolbar) and must be ignored. This is the definitive discriminator; no selector-based heuristics needed.
 
-**Clipboard export:** `copyChatText(conv, settings)` in `exporter.js` runs the same `conversationToText()` pipeline and writes the result to `navigator.clipboard`. Requires `clipboardWrite` permission in manifest. Image blobs are not included (labels and OCR text are). `window.copyChatText` is exposed for content.js. The manifest injects `jszip.min.js`, `image_classifier.js`, `transcript.js`, `exporter.js` and `content.js` into one isolated-world scope, so they share globals; `ensureLibs()` only verifies they are present and throws if not.
+**Clipboard export:** `copyChatText(conv, settings)` in `exporter.js` runs the same `conversationToText()` pipeline and writes the result to `navigator.clipboard`. Requires `clipboardWrite` permission in manifest. Image blobs are not included (labels and OCR text are). `window.copyChatText` is exposed for content.js. The manifest injects `jszip.min.js`, `image_classifier.js`, `transcript.js`, `exporter.js`, `chain.js` and `content.js` into one isolated-world scope, so they share globals; `ensureLibs()` only verifies they are present and throws if not.
 
 ---
 
@@ -567,7 +571,7 @@ screenshot (score < 2):
 }
 ```
 
-Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept in full: `text`, `thinking` (with summaries), `artifact` content, `context` bodies. `tool_use` keeps name, title and `input` (string fields capped at 100,000 chars, oversized object fields dropped, both logged); `tool_result` is dropped; `document` blocks keep their name and available text in new or refreshed entries. Attachments drop blobs and thumbnails, keep `preview_path` (query string stripped) and image dimensions, and non-image attachments keep `extracted_content`. Library exports with `toolContent` on render tool inputs but never results. Chats synced before inputs were stored have none until that account is cleared and synced again. Entries carry no `current_leaf_message_uuid`, so library exports render every stored branch in flat order. Decompress with `decompress(entry.messages_z)`.
+Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept in full: `text`, `thinking` (with summaries), `artifact` content, `context` bodies. `tool_use` keeps name, title and `input` (string fields capped at 100,000 chars, oversized object fields dropped, both logged); `tool_result` is dropped; `document` blocks keep their name and available text in new or refreshed entries. Attachments drop blobs and thumbnails, keep `preview_path` (query string stripped) and image dimensions, and non-image attachments keep `extracted_content`. Library exports with `toolContent` on render tool inputs but never results. Chats synced before inputs were stored have none until that account is cleared and synced again. New or refreshed entries save `current_leaf_message_uuid`, so library exports and the archive reader can show the active branch. Older entries without a leaf keep their stored order. Decompress with `decompress(entry.messages_z)`.
 
 **Sync flow:** `sweepAccount` (the popup button, or `auto: true` from `content.js`) calls `startSync` and replies `{started, alreadyRunning}` immediately. `syncAccount` runs detached from the message channel, so closing the popup cannot interrupt it, and only one sync runs at a time. It detects the logged-in account, lists all its chats (paginated), and fetches those missing from the library or whose `updated_at` differs from the stored copy, in batches of 20 in parallel with starts staggered by 200ms. The library is written after each batch. Chats deleted on claude.ai stay archived. A chat that fails to fetch is skipped and retried on the next sync (`sweepDone` stays false). Manual syncs always run and report errors; `auto` syncs are skipped when that account's `sweepCompletedAt` is under 10 minutes old, and stay silent when no account is logged in.
 
@@ -581,7 +585,7 @@ Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept i
 
 **Popup UI:** the Library group (see Popup Layout). Account detection runs the first time the group is opened. Shows the current account, the Auto-sync toggle, a Sync this account now button with a progress bar driven by `sweepStatus`, a stored-size line (`getBytesInUse('library')` plus chat and account counts), an account list with per-account clear (`clearLibrary` with `orgId`; refused while a sync runs; without `orgId` it removes `library` and any legacy `sweepCursor`, not `accountRegistry`), a Search library button (opens `search.html` in a tab), and the export button. `detectOrgAndAccount` runs when the section is first revealed.
 
-**Search** (`search.html` / `search.js`): reads `library` and `accountRegistry` from `chrome.storage.local` and decompresses every conversation once on load into an in-memory index (lowercased text per message; the Reload button re-reads after a sweep). Indexed per message: text, thinking, tool title and input, artifacts, context bodies, document and attachment names, extracted attachment text. All terms must match somewhere in a chat's title or messages; `"quoted"` terms are exact phrases. Filters: account and sender (anyone, human, assistant). Ranking: title matches, then number of messages containing every term, then recency. Snippets are decompressed per displayed result (50 per page) and rendered with `textContent`/`<mark>`, never innerHTML. Results link to `claude.ai/chat/{uuid}`, which opens only while logged into the owning account, so each result shows the account.
+**Search and reader** (`search.html` / `search.js`, `library_chat.html` / `library_chat.js`): full-text search and browsing across accounts, powered by local storage. The default is newest-created first. Other sorts are oldest-created, recently updated, account, message count, indexed text length, title, and relevance. Results show account, dates, message count, character count, attachment count, and a highlighted matching excerpt when available. Opening a result launches the offline reader in a separate tab, with conversation turns, code blocks, and expandable archived tools, thinking, and documents. It shows the active branch when recorded and can show all saved branches. Image entries show their saved filenames. The reader provides a separate **Open original on Claude** link for the owning account.
 
 **`/account` endpoint:** probed at sweep time and by `detectOrgAndAccount` for the email (`email_address` or `email`); failure is caught and the display falls back to the org name.
 
@@ -597,13 +601,27 @@ Always visible: output type, your name, header/footer toggle. Everything else si
 
 ## Message Actions
 
-`background.js` handles: `ocr`, `detectOrgId`, `detectOrgAndAccount`, `fetchConversation`, `fetchAllConversations`, `fetchProjects`, `selectedExport`, `bulkExport`, `sweepAccount`, `exportLibraryBegin`, `exportLibraryPage`, `exportLibraryEnd`, `getLibraryStats`, `clearLibrary`. `content.js` handles `exportLibraryZip` and sends `sweepAccount` with `auto: true`.
+`background.js` handles: `ocr`, `detectOrgId`, `detectOrgAndAccount`, `fetchConversation`, `fetchAllConversations`, `fetchProjects`, `selectedExport`, `bulkExport`, `sweepAccount`, `exportLibraryBegin`, `exportLibraryPage`, `exportLibraryEnd`, `getLibraryStats`, `clearLibrary`. `chain_background.js` handles `chainCatalog`, `chainCreate`, `chainReadChat`, `chainStartLink`, `chainCancelLink`, and `chainVisit`. `content.js` handles `exportLibraryZip` and sends `sweepAccount` with `auto: true`.
+
+---
+
+## Session Chaining
+
+**Flow:** On a chat, open **Chain** and choose archived conversations across accounts. Recently opened chats rank first, followed by recently updated archives. Sessions are inserted in creation order and can be reordered before saving a named chain under an optional local project folder. Sync each source account so its archive contains the latest turns. After switching accounts, open a new Claude chat and choose **Link and send**. The picker shows the destination account and order before sending.
+
+**Confirmed composer DOM:** User DevTools probes confirmed a single visible `[contenteditable="true"]` or `textarea` before the first message on `/new` and on a chat page. A bubbling, cancelable, composed `ClipboardEvent('paste')` carrying a `DataTransfer` with `text/plain` was handled by Claude on both pages. Claude prevented the default action and populated the editor with a multiline test draft. On `/new`, `button[data-testid="chat-input-send"]` has the accessible label `Send message`, is disabled before text is present, and becomes enabled with a draft. Claudette only sends from `/new`. It verifies the empty composer before paste and checks the complete drafted text and enabled Send button before clicking once. The clipboard is untouched.
+
+**API and registration:** No new Claude.ai endpoints. Claudette reuses the confirmed organization/account detection and read-only full-conversation endpoint. The first submitted message includes unique opening and closing handoff markers. When the page transitions to `/chat/{uuid}`, the background worker uses the current account and confirms both markers in the first human message before registering the destination. It caches the destination immediately and marks it for refresh on the next library sync so later replies are picked up.
+
+**Storage:** `chrome.storage.local.chainState` holds saved chains, recently opened account/chat IDs, and pending links scoped to the originating tab and destination account. Saved sessions reference the library by organization and conversation UUID. Source history is assembled from the local archive with the current export settings, with images omitted and optional export instructions included once. Chain project folders are local to Claudette.
 
 ---
 
 ## Planned Modules
 
-### Module 2 — Session Chaining + Conversation Library
+### Module 2 — Future chaining and library enhancements
+
+The shipped flow is documented under **Session Chaining**. The following describes the longer-term design.
 
 **Core concept: a local library keyed per account.**
 

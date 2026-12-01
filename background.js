@@ -1,5 +1,7 @@
 // background.js — service worker
 
+importScripts('chain_background.js');
+
 const API_BASE       = 'https://claude.ai/api';
 const FETCH_CONCURRENCY = 3;    // parallel conversation fetches
 const FETCH_DELAY_MS    = 200;  // ms between starting each fetch slot (rate limit buffer)
@@ -89,7 +91,9 @@ function slimToolInput(input) {
 // Drops: extracted_content blobs, tool_result blocks, thumbnail fields, unused metadata.
 // Keeps: text, tool titles and inputs, artifact content, image URL paths (query string stripped — signed params expire).
 function slimMessage(msg) {
-  const slimContent = (msg.content || []).map(block => {
+  const text = typeof msg.content === 'string' ? msg.content : msg.text;
+  const blocks = Array.isArray(msg.content) && msg.content.length ? msg.content : (text ? [{ type: 'text', text }] : []);
+  const slimContent = blocks.map(block => {
     if (block.type === 'text')     return { type: 'text', text: block.text || '' };
     if (block.type === 'thinking') return { type: 'thinking', thinking: block.thinking || '', summaries: block.summaries || [] };
     if (block.type === 'tool_use') {
@@ -166,13 +170,20 @@ async function compress(value) {
   return btoa(binary);
 }
 
-async function decompressSized(b64) {
-  const bytes  = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-  const ds     = new DecompressionStream('deflate-raw');
-  const writer = ds.writable.getWriter();
-  writer.write(bytes);
-  writer.close();
-  const out = await new Response(ds.readable).arrayBuffer();
+async function decompressSized(b64, maxBytes = Infinity) {
+  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  let stream = new Response(bytes).body.pipeThrough(new DecompressionStream('deflate-raw'));
+  if (Number.isFinite(maxBytes)) {
+    let total = 0;
+    stream = stream.pipeThrough(new TransformStream({
+      transform(chunk, controller) {
+        total += chunk.byteLength;
+        if (total > maxBytes) throw new Error('A selected chat is too large for a single handoff.');
+        controller.enqueue(chunk);
+      },
+    }));
+  }
+  const out = await new Response(stream).arrayBuffer();
   return { value: JSON.parse(new TextDecoder().decode(out)), size: out.byteLength };
 }
 
@@ -292,6 +303,42 @@ function startSync(reason) {
   return true;
 }
 
+let libraryWrites = Promise.resolve();
+
+function mutateLibrary(update) {
+  const operation = libraryWrites.then(async () => {
+    const { library = {} } = await chrome.storage.local.get('library');
+    update(library);
+    await chrome.storage.local.set({ library });
+  });
+  libraryWrites = operation.catch(err => console.error('[bg] library write failed:', err.message));
+  return operation;
+}
+
+function mergeLibraryEntries(orgId, entries) {
+  return mutateLibrary(library => {
+    const account = library[orgId] ??= {};
+    for (const [id, entry] of Object.entries(entries)) {
+      const current = account[id];
+      if (!current || (entry.updated_at || '') > (current.updated_at || '') ||
+          (entry.updated_at === current.updated_at && entry.fetchedAt >= current.fetchedAt))
+        account[id] = entry;
+    }
+  });
+}
+
+async function makeLibraryEntry(convId, data, meta = data, fetchedAt = Date.now()) {
+  return {
+    uuid: convId,
+    name: meta.name || data.name || '',
+    created_at: meta.created_at || data.created_at || null,
+    updated_at: data.updated_at || meta.updated_at || null,
+    current_leaf_message_uuid: data.current_leaf_message_uuid || meta.current_leaf_message_uuid || null,
+    messages_z: await compress((data.chat_messages || data.messages || []).map(slimMessage)),
+    fetchedAt,
+  };
+}
+
 async function syncAccount(reason) {
   const status = {
     running: true, reason, orgId: null, phase: 'listing',
@@ -344,7 +391,7 @@ async function syncAccount(reason) {
     const meta = {};
     for (const c of allConvs) meta[c.uuid] = c;
     const pending = allConvs
-      .filter(c => !have[c.uuid] || (have[c.uuid].updated_at || null) !== (c.updated_at || null))
+      .filter(c => !have[c.uuid] || have[c.uuid].needsRefresh || (have[c.uuid].updated_at || null) !== (c.updated_at || null))
       .map(c => c.uuid);
 
     if (pending.length) registry[orgId].sweepDone = false;
@@ -367,7 +414,8 @@ async function syncAccount(reason) {
         batch.map(async (convId, bi) => {
           await delay(bi * FETCH_DELAY_MS);
           try {
-            return { convId, success: true, data: await fetchConversation(orgId, convId) };
+            const data = await fetchConversation(orgId, convId);
+            return { convId, success: true, data, fetchedAt: Date.now() };
           } catch (err) {
             console.error(`[bg] sync failed ${convId}:`, err.message);
             return { convId, success: false };
@@ -375,27 +423,15 @@ async function syncAccount(reason) {
         })
       );
 
+      const updates = {};
       for (const r of batchResults) {
         if (!r.success) { failed++; continue; }
-        const c = meta[r.convId] || {};
-        const rawMsgs = r.data.chat_messages || r.data.messages || [];
-        have[r.convId] = {
-          uuid:        r.convId,
-          name:        c.name || '',
-          created_at:  c.created_at || null,
-          updated_at:  c.updated_at || null,
-          messages_z:  await compress(rawMsgs.map(slimMessage)),
-          fetchedAt:   Date.now(),
-        };
+        updates[r.convId] = await makeLibraryEntry(r.convId, r.data, meta[r.convId] || {}, r.fetchedAt);
+        have[r.convId] = updates[r.convId];
         done++;
       }
 
-      try {
-        await chrome.storage.local.set({ library });
-      } catch (storageErr) {
-        console.error('[bg] sync storage write failed (quota?):', storageErr.message);
-        throw storageErr;
-      }
+      if (Object.keys(updates).length) await mergeLibraryEntries(orgId, updates);
       await publish({ done, failed });
     }
 
@@ -430,6 +466,16 @@ async function resumeInterruptedSync() {
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   console.log('[bg] message:', request.action);
+
+  if (Object.hasOwn(CHAIN_ACTIONS, request.action)) {
+    CHAIN_ACTIONS[request.action](request, sender)
+      .then(result => sendResponse({ success: true, ...result }))
+      .catch(err => {
+        console.error('[chain]', request.action, err.message);
+        sendResponse({ success: false, error: err.message });
+      });
+    return true;
+  }
 
   if (request.action === 'ocr') {
     (async () => {
@@ -566,6 +612,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
               created_at:    conv.created_at || null,
               updated_at:    conv.updated_at || null,
               chat_messages: messages,
+              current_leaf_message_uuid: conv.current_leaf_message_uuid || null,
               _accountEmail: acct.email || null,
               _accountName:  acct.orgName || null,
               _orgId:        orgId,
@@ -620,14 +667,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       try {
         const { orgId } = request;
         if (orgId) {
-          const stored = await chrome.storage.local.get(['library', 'accountRegistry']);
-          const lib = stored.library || {};
-          const reg = stored.accountRegistry || {};
-          delete lib[orgId];
+          const { accountRegistry: reg = {} } = await chrome.storage.local.get('accountRegistry');
+          await mutateLibrary(library => { delete library[orgId]; });
           if (reg[orgId]) { reg[orgId].sweepDone = false; delete reg[orgId].sweepCompletedAt; }
-          await chrome.storage.local.set({ library: lib, accountRegistry: reg });
+          await chrome.storage.local.set({ accountRegistry: reg });
         } else {
-          await chrome.storage.local.remove(['library', 'sweepCursor']);
+          await mutateLibrary(library => { for (const key of Object.keys(library)) delete library[key]; });
+          await chrome.storage.local.remove('sweepCursor');
         }
         sendResponse({ success: true });
       } catch (err) {

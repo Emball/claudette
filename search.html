@@ -14,7 +14,7 @@
   .result { border-bottom:1px solid #262626; padding:10px 0; }
   .result a { color:#e8c070; text-decoration:none; font-weight:500; }
   .result a:hover { text-decoration:underline; }
-  .meta { color:#7a7a7a; font-size:11px; margin:2px 0 4px; }
+  .meta { color:#a7a29b; font-size:12px; margin:5px 0; }
   .snippet { color:#bdbdbd; font-size:13px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
   mark { background:#6b5a1e; color:#fff; border-radius:2px; padding:0 1px; }
   #more { margin:14px 0; }
@@ -22,20 +22,31 @@
 </style>
 </head>
 <body>
-  <h2>Search library</h2>
+  <h2>Chat library</h2>
   <div id="controls">
-    <input id="q" type="search" placeholder='Search chats — all words must match; "quotes" for exact phrases' autofocus>
-    <select id="account"></select>
-    <select id="sender">
+    <input id="q" type="search" aria-label="Search chats" placeholder='Search chats — all words must match; "quotes" for exact phrases' autofocus>
+    <select id="account" aria-label="Filter by account"></select>
+    <select id="sender" aria-label="Filter by sender">
       <option value="any">Anyone's messages</option>
       <option value="human">My messages</option>
       <option value="assistant">Claude's messages</option>
     </select>
+    <select id="sort" aria-label="Sort chats">
+      <option value="newest">Created · newest first</option>
+      <option value="oldest">Created · oldest first</option>
+      <option value="updated">Recently updated</option>
+      <option value="account">Account · A to Z</option>
+      <option value="messages">Most messages</option>
+      <option value="length">Longest text</option>
+      <option value="title">Title · A to Z</option>
+      <option value="relevance">Search relevance</option>
+    </select>
     <button id="reload" title="Re-read the library after a sweep">Reload</button>
   </div>
-  <div id="status">Loading library…</div>
+  <div id="status" role="status">Loading library…</div>
   <div id="results"></div>
   <button id="more" hidden>Show more</button>
+  <script src="library_data.js"></script>
   <script src="search.js"></script>
 </body>
 </html>

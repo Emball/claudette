@@ -31,7 +31,8 @@ const TURN_RUN_MIN    = 3;
 const THINK_RUN_MIN   = 4;
 
 const TRUNC_MARKER_RE      = /^\.\.\. \[truncated \d+ lines \/ ~\d+ KB[^\]]*\] \.\.\.\s*$/m;
-const CHAIN_HEADER_RE      = /^\[Claudette Chat Export: .*\]\s*$/m;
+const CHAIN_HANDOFF_RE     = /^\[Claudette Chain Handoff: ([a-f0-9-]{36})\]\r?\n/i;
+const CHAIN_HEADER_RE      = /^\[Claudette Chat Export: .*\][ \t]*\r?$/m;
 const CHAIN_FOOTER_RE      = /^\[End of Claudette Chat Export\]\s*$/;
 const CHAIN_HEADER_LINE_RE = /^\[Claudette Chat Export: /;
 const CLAUDE_TURN_RE       = /^\*\*Claude:\*\* /;
@@ -180,13 +181,21 @@ function truncateInputObject(input) {
   return out;
 }
 
-// Splits text at the first Claudette export header. Returns null if none.
+// Only the explicit envelope from Link expands into prior sessions.
 function splitChained(text) {
-  const m = CHAIN_HEADER_RE.exec(text || '');
-  if (!m) return null;
+  if (typeof text !== 'string') return null;
+  const value = text.trimStart();
+  const marker = CHAIN_HANDOFF_RE.exec(value);
+  if (!marker) return null;
+  const endMarker = `[End Claudette Chain Handoff: ${marker[1]}]`;
+  const end = value.indexOf(endMarker, marker[0].length);
+  if (end < 0) return null;
+  const body = value.slice(marker[0].length, end);
+  const framed = CHAIN_HEADER_RE.exec(body);
+  if (!framed) return null;
   return {
-    before:     text.slice(0, m.index).trim(),
-    transcript: text.slice(m.index).trim(),
+    transcript: body.slice(framed.index).trim(),
+    after: value.slice(end + endMarker.length).trim(),
   };
 }
 

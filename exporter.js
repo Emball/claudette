@@ -36,9 +36,11 @@ function toolInputText(input, settings, report) {
 // sessions read as one continuous transcript.
 function chainedParts(chained, settings) {
   const parts = [];
-  if (chained.before) parts.push({ text: chained.before });
-  console.log('[exporter] chained transcript detected, weaving inline');
-  parts.push({ text: chained.transcript, chained: true });
+  if (!settings.omitChainHandoff) {
+    console.log('[exporter] weaving explicit chain handoff');
+    parts.push({ text: chained.transcript, chained: true });
+  }
+  if (chained.after) parts.push({ text: chained.after });
   return parts;
 }
 
@@ -348,7 +350,11 @@ async function messageToText(msg, images, nonImageFiles, settings, imgCounters, 
   const parts = [];
 
   if (Array.isArray(msg.content)) {
-    parts.push(...await contentBlocksToParts(msg.content, nonImageFiles, settings, isHuman, exportState));
+    const completeText = isHuman && msg.content.length > 1 && msg.content.every(block => block.type === 'text')
+      ? splitChained(msg.content.map(block => block.text || '').join('\n'))
+      : null;
+    if (completeText) parts.push(...chainedParts(completeText, settings));
+    else parts.push(...await contentBlocksToParts(msg.content, nonImageFiles, settings, isHuman, exportState));
   } else if (typeof msg.content === 'string') {
     parts.push(...plainTextParts(msg.content, isHuman, settings));
   } else if (msg.text) {
@@ -478,7 +484,8 @@ async function conversationToText(conv, settings, { imagePrefix = '', report } =
   const lines = [];
   for (let i = 0; i < chain.length; i++) {
     reportProgress('message', i, chain.length, conv.name || conv.uuid);
-    lines.push(await messageToText(chain[i], images, nonImageFiles, settings, imgCounters, exportState));
+    const text = await messageToText(chain[i], images, nonImageFiles, settings, imgCounters, exportState);
+    if (!settings.omitChainHandoff || !/^\*\*[^*]+:\*\* $/.test(text)) lines.push(text);
   }
 
   const body = processTranscript(lines.join('\n\n'), settings, report);

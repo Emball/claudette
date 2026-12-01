@@ -6,6 +6,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 
 const $ = id => document.getElementById(id);
 const qEl = $('q'), accountEl = $('account'), senderEl = $('sender');
+const sortEl = $('sort'), reloadEl = $('reload');
 const statusEl = $('status'), resultsEl = $('results'), moreEl = $('more');
 
 let library = {};
@@ -15,17 +16,6 @@ let failedCount = 0;
 let ready = false;
 let matches = [];
 let shown = 0;
-let activeTerms = [];
-
-async function decompress(b64) {
-  const bytes  = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-  const ds     = new DecompressionStream('deflate-raw');
-  const writer = ds.writable.getWriter();
-  writer.write(bytes);
-  writer.close();
-  const out = await new Response(ds.readable).arrayBuffer();
-  return JSON.parse(new TextDecoder().decode(out));
-}
 
 function inputText(input) {
   return Object.values(input).map(v => typeof v === 'string' ? v : JSON.stringify(v)).join('\n');
@@ -35,7 +25,7 @@ function inputText(input) {
 // snippets re-extract the same message by index.
 function messageText(msg) {
   const parts = [];
-  for (const b of msg.content || []) {
+  for (const b of libraryMessageBlocks(msg)) {
     if (b.type === 'text' && b.text) parts.push(b.text);
     else if (b.type === 'thinking') {
       if (b.thinking) parts.push(b.thinking);
@@ -49,31 +39,39 @@ function messageText(msg) {
       if (b.title) parts.push(b.title);
       if (b.content) parts.push(b.content);
     }
-    else if (b.type === 'document' && b.name) parts.push(b.name);
-    else if (b.type === 'context' && b.body) parts.push(b.body);
+    else if (b.type === 'document') {
+      parts.push(b.name || b.document?.name || '', b.text || b.document?.text || b.document?.content || '');
+    }
+    else if (b.type === 'context') parts.push(b.body || b.text || b.content || '');
   }
-  for (const a of msg.attachments || []) {
-    if (a.file_name) parts.push(a.file_name);
-    if (a.extracted_content) parts.push(a.extracted_content);
+  for (const a of libraryAttachments(msg)) {
+    parts.push(a.file_name || a.name || '', a.extracted_content || a.text || a.content || '');
   }
   return parts.join('\n');
 }
 
 function accountLabel(orgId) {
-  const a = registry[orgId];
-  return (a && (a.email || a.orgName)) || orgId.slice(0, 12) + '…';
+  return libraryAccountLabel(registry, orgId, index.find(entry => entry.orgId === orgId)?.account);
 }
 
 async function indexOne({ orgId, conv }) {
   try {
-    const msgs = conv.messages_z ? await decompress(conv.messages_z) : [];
+    const msgs = conv.messages_z ? await decodeLibraryMessages(conv.messages_z) : [];
     const entries = [];
+    let chars = 0, files = 0;
     msgs.forEach((m, i) => {
-      const t = messageText(m).toLowerCase();
-      if (t) entries.push({ i, s: m.sender, t });
+      const text = messageText(m);
+      chars += text.length;
+      files += libraryAttachments(m).length;
+      if (text) entries.push({ i, s: m.sender, t: text.toLowerCase() });
     });
-    const title = conv.name || conv.uuid;
-    return { orgId, uuid: conv.uuid, title, titleLower: title.toLowerCase(), updated: conv.updated_at || conv.created_at || '', msgs: entries };
+    const title = conv.name || 'Untitled';
+    return {
+      orgId, uuid: conv.uuid, title, titleLower: title.toLowerCase(), account: libraryAccountLabel(registry, orgId, conv.accountLabel),
+      created: Date.parse(conv.created_at || conv.updated_at) || 0,
+      updated: Date.parse(conv.updated_at || conv.created_at) || 0,
+      messageCount: msgs.length, chars, files, msgs: entries,
+    };
   } catch (err) {
     failedCount++;
     console.error('[search] failed to decode', orgId, conv.uuid, err);
@@ -104,11 +102,6 @@ async function buildIndex() {
 
   populateAccounts();
   ready = true;
-  const accounts = Object.keys(library).length;
-  statusEl.textContent = jobs.length === 0
-    ? 'Library is empty. In the popup, open the Library section and sync an account first.'
-    : `Indexed ${index.length} chats across ${accounts} account${accounts === 1 ? '' : 's'}` +
-      (failedCount ? ` (${failedCount} could not be read)` : '') + '.';
   console.log(`[search] index ready: ${index.length} ok, ${failedCount} failed`);
   runSearch();
 }
@@ -116,7 +109,8 @@ async function buildIndex() {
 function populateAccounts() {
   const prev = accountEl.value;
   accountEl.replaceChildren(new Option('All accounts', ''));
-  for (const orgId of Object.keys(library)) {
+  const orgIds = Object.keys(library).sort((a, b) => accountLabel(a).localeCompare(accountLabel(b)));
+  for (const orgId of orgIds) {
     const count = Object.keys(library[orgId]).length;
     accountEl.add(new Option(`${accountLabel(orgId)} (${count})`, orgId));
   }
@@ -137,12 +131,10 @@ function parseQuery(q) {
 function runSearch() {
   if (!ready) return;
   const terms = parseQuery(qEl.value);
-  activeTerms = terms;
   resultsEl.replaceChildren();
   moreEl.hidden = true;
   matches = [];
   shown = 0;
-  if (!terms.length) return;
 
   const org = accountEl.value;
   const sender = senderEl.value;
@@ -150,21 +142,42 @@ function runSearch() {
     if (org && e.orgId !== org) continue;
     const pool = sender === 'any' ? e.msgs : e.msgs.filter(m => m.s === sender);
     const titleHits = terms.filter(t => e.titleLower.includes(t)).length;
+    if (!terms.length && sender !== 'any' && !pool.length) continue;
     if (!terms.every(t => e.titleLower.includes(t) || pool.some(m => m.t.includes(t)))) continue;
 
     let best = null, bestHits = 0, fullMatches = 0;
-    for (const m of pool) {
+    for (const m of terms.length ? pool : []) {
       const hits = terms.filter(t => m.t.includes(t)).length;
       if (hits === terms.length) fullMatches++;
       if (hits > bestHits) { bestHits = hits; best = m; }
     }
     const score = titleHits * 50 + (titleHits === terms.length ? 100 : 0) + fullMatches * 10 + bestHits;
-    matches.push({ e, best, score });
+    matches.push({ e, best, score, terms });
   }
-  matches.sort((a, b) => b.score - a.score || (a.e.updated < b.e.updated ? 1 : a.e.updated > b.e.updated ? -1 : 0));
-  statusEl.textContent = `${matches.length} chat${matches.length === 1 ? '' : 's'} match` +
-    (org ? ` in ${accountLabel(org)}` : '') + '.';
+  matches.sort(compareMatches);
+  const empty = !index.length && !failedCount;
+  statusEl.textContent = empty
+    ? 'Library is empty. Sync an account from the extension’s Library menu.'
+    : libraryLength(matches.length, 'chat') + (terms.length ? ' matching' : '') +
+      (org ? ` in ${accountLabel(org)}` : '') +
+      (failedCount ? ` · ${libraryLength(failedCount, 'unreadable archive')}` : '');
   showMore();
+}
+
+function compareMatches(a, b) {
+  const newest = b.e.created - a.e.created;
+  const sorts = {
+    newest,
+    oldest: (a.e.created || Infinity) - (b.e.created || Infinity),
+    updated: b.e.updated - a.e.updated,
+    account: a.e.account.localeCompare(b.e.account),
+    messages: b.e.messageCount - a.e.messageCount,
+    length: b.e.chars - a.e.chars,
+    title: a.e.title.localeCompare(b.e.title),
+    relevance: b.score - a.score,
+  };
+  return sorts[sortEl.value] || newest || a.e.title.localeCompare(b.e.title) ||
+    a.e.orgId.localeCompare(b.e.orgId) || a.e.uuid.localeCompare(b.e.uuid);
 }
 
 function showMore() {
@@ -174,35 +187,42 @@ function showMore() {
   moreEl.hidden = shown >= matches.length;
 }
 
-function renderResult({ e, best }) {
+function renderResult({ e, best, terms }) {
   const box = document.createElement('div');
   box.className = 'result';
 
   const link = document.createElement('a');
-  link.href = `https://claude.ai/chat/${e.uuid}`;
+  const params = new URLSearchParams({ account: e.orgId, chat: e.uuid });
+  if (best) params.set('match', best.i);
+  link.href = `library_chat.html?${params}`;
   link.target = '_blank';
   link.rel = 'noopener';
   link.textContent = e.title;
 
   const meta = document.createElement('div');
   meta.className = 'meta';
-  const date = e.updated ? new Date(e.updated).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+  const created = libraryDate(e.created);
+  const updated = libraryDate(e.updated);
   const who = best ? (best.s === 'human' ? 'you' : 'Claude') : null;
-  meta.textContent = `${accountLabel(e.orgId)} · ${date}` + (who ? ` · match in ${who}` : ' · title match');
+  meta.textContent = [
+    e.account, created && `Created ${created}`, updated && updated !== created && `Updated ${updated}`,
+    libraryLength(e.messageCount, 'message'), libraryLength(e.chars, 'character'),
+    e.files && libraryLength(e.files, 'attachment'), who && `Match in ${who}`,
+  ].filter(Boolean).join(' · ');
 
   const snip = document.createElement('div');
   snip.className = 'snippet';
 
   box.append(link, meta, snip);
   resultsEl.append(box);
-  if (best) fillSnippet(snip, e, best).catch(err => console.error('[search] snippet failed', e.uuid, err));
+  if (best) fillSnippet(snip, library[e.orgId][e.uuid].messages_z, best, terms).catch(err => console.error('[search] snippet failed', e.uuid, err));
 }
 
-async function fillSnippet(el, e, best) {
-  const msgs = await decompress(library[e.orgId][e.uuid].messages_z);
+async function fillSnippet(el, encoded, best, terms) {
+  const msgs = await decodeLibraryMessages(encoded);
   const msg = msgs[best.i];
-  if (!msg) return;
-  el.replaceChildren(...buildSnippet(messageText(msg), activeTerms));
+  if (!msg || !el.isConnected) return;
+  el.replaceChildren(...buildSnippet(messageText(msg), terms));
 }
 
 function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -242,12 +262,21 @@ qEl.addEventListener('keydown', ev => { if (ev.key === 'Enter') { clearTimeout(d
 accountEl.addEventListener('change', runSearch);
 senderEl.addEventListener('change', runSearch);
 moreEl.addEventListener('click', showMore);
-$('reload').addEventListener('click', () => buildIndex().catch(err => {
-  console.error('[search] reload failed', err);
-  statusEl.textContent = `Reload failed: ${err.message}`;
-}));
+sortEl.addEventListener('change', runSearch);
 
-buildIndex().catch(err => {
-  console.error('[search] index failed', err);
-  statusEl.textContent = `Could not load the library: ${err.message}`;
-});
+async function reloadLibrary() {
+  reloadEl.disabled = true;
+  resultsEl.replaceChildren();
+  moreEl.hidden = true;
+  try {
+    await buildIndex();
+  } catch (err) {
+    console.error('[search] index failed', err);
+    statusEl.textContent = `Could not load the library: ${err.message}`;
+  } finally {
+    reloadEl.disabled = false;
+  }
+}
+
+reloadEl.addEventListener('click', reloadLibrary);
+reloadLibrary();
