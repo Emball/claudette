@@ -29,6 +29,7 @@ const LOCAL_DEFAULTS = {
 
 const SYNC_EXTRA_DEFAULTS = {
   sttPersist: false,
+  hideUpgradePrompts: false,
 };
 
 const btnMd       = document.getElementById('btn-md');
@@ -63,6 +64,7 @@ const status      = document.getElementById('status');
 const progLabel   = document.getElementById('prog-label');
 const progFill    = document.getElementById('prog-fill');
 const togSttPersist = document.getElementById('tog-stt-persist');
+const togHideUpgrades = document.getElementById('tog-hide-upgrades');
 
 function flash(msg) {
   status.textContent = msg;
@@ -110,6 +112,7 @@ function applySettings(s) {
 chrome.storage.sync.get({ ...DEFAULTS, ...SYNC_EXTRA_DEFAULTS }, (s) => {
   applySettings(s);
   togSttPersist.checked = s.sttPersist;
+  togHideUpgrades.checked = s.hideUpgradePrompts;
 });
 
 btnMd.addEventListener('click', () => {
@@ -137,6 +140,7 @@ function makeToggle(el, key, onChange) {
   });
 }
 
+makeToggle(togHideUpgrades, 'hideUpgradePrompts');
 makeToggle(togThink,    'thinking');
 makeToggle(togTools,    'toolSummaries', updateToolRows);
 makeToggle(togBash,     'includeBash');

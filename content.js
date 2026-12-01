@@ -34,6 +34,8 @@ function injectStyles() {
       background: #383838 !important;
     }
 
+    [data-cce-upgrade-hidden] { display: none !important; }
+
     .cce-progress-bar-wrap {
       position: absolute;
       left: 50%;
@@ -413,6 +415,7 @@ function tryInject() {
     injectSelectionBarButton();
   }
   if (!cancelBtn) _lastCancelBtn = null;
+  if (hideUpgradePrompts) updateUpgradePrompts();
 }
 
 function poll() {
@@ -439,6 +442,47 @@ function onMutation() {
   _mutationTimer = setTimeout(tryInject, 100);
 }
 
+// ── Upgrade prompts ──────────────────────────────────────────────────────────
+
+let hideUpgradePrompts = false;
+
+function upgradeText(element) {
+  return element.textContent.replace(/\s+/g, ' ').trim();
+}
+
+function upgradePromptTargets() {
+  const targets = new Set();
+  for (const badge of document.querySelectorAll('span.border.text-accent.rounded-3xl')) {
+    const wrapper = badge.parentElement;
+    if (wrapper?.matches('span.contents') && wrapper.parentElement &&
+        /^Code\s*Upgrade$/.test(upgradeText(wrapper.parentElement)) && upgradeText(badge) === 'Upgrade')
+      targets.add(badge);
+  }
+
+  for (const link of document.querySelectorAll('a.cds-text-link-underline')) {
+    const wrapper = link.parentElement;
+    const pill = wrapper?.parentElement;
+    if (wrapper?.matches('span') && pill?.matches('div.inline-flex.items-center.rounded-lg.h-control') &&
+        /^Free plan\s*(?:·|•)?\s*Upgrade(?:\s*[×✕])?$/.test(upgradeText(pill)) &&
+        upgradeText(link) === 'Upgrade')
+      targets.add(pill);
+  }
+  return targets;
+}
+
+function updateUpgradePrompts() {
+  const targets = hideUpgradePrompts ? upgradePromptTargets() : new Set();
+  for (const element of document.querySelectorAll('[data-cce-upgrade-hidden]')) {
+    if (!targets.has(element)) element.removeAttribute('data-cce-upgrade-hidden');
+  }
+  for (const element of targets) element.setAttribute('data-cce-upgrade-hidden', '');
+}
+
+function applyHideUpgradePrompts(enabled) {
+  hideUpgradePrompts = enabled;
+  updateUpgradePrompts();
+}
+
 async function init() {
   injectStyles();
   recordChainVisit(getCurrentChatId());
@@ -459,14 +503,15 @@ function dispatchSttPersist(enabled) {
   window.dispatchEvent(new CustomEvent('_cce_stt_persist', { detail: enabled }));
 }
 
-chrome.storage.sync.get({ sttPersist: false }, (data) => {
+chrome.storage.sync.get({ sttPersist: false, hideUpgradePrompts: false }, (data) => {
   dispatchSttPersist(data.sttPersist);
+  applyHideUpgradePrompts(data.hideUpgradePrompts);
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'sync') return;
-  if (!('sttPersist' in changes)) return;
-  dispatchSttPersist(!!changes.sttPersist.newValue);
+  if ('sttPersist' in changes) dispatchSttPersist(!!changes.sttPersist.newValue);
+  if ('hideUpgradePrompts' in changes) applyHideUpgradePrompts(!!changes.hideUpgradePrompts.newValue);
 });
 
 // ── Library export (triggered from popup) ────────────────────────────────────

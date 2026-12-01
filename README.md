@@ -98,10 +98,14 @@ A chat export can weave in prior sessions sent by **Link and send**. Manually pa
 
 ## Tweaks
 
-**Keep mic active when switching tabs** helps keep Claude.ai voice input running while you work in another tab. It is off by default.
+- **Hide upgrade prompts** hides the Free plan upgrade pill and the Code sidebar upgrade badge. The Code link stays available.
+- **Keep mic active when switching tabs** helps keep Claude.ai voice input running while you work in another tab.
+
+Both tweaks are off by default.
 
 ## Planned
 
+- **Quota detection** — offer to chain the current chat when Claude shows that its usage limit has been reached.
 - **Prompt Library** — store and insert reusable prompts.
 
 ## Technical

@@ -7,7 +7,7 @@ The repo is public. The extension is not on the Chrome Web Store — install is 
 
 **Extension ID:** pinned to `abnjkpfoigcpoheapafkjnnkfeapnilo` by the `key` field in `manifest.json`, so settings (`chrome.storage.sync`) and the library (`chrome.storage.local`) survive reinstalls and path changes. Without the key an unpacked extension's ID depends on its folder path.
 
-**Current version: 9.3.3.0**
+**Current version: 9.4.0.0**
 
 **Version sync:** The version in this file, the `"version"` field in `manifest.json`, and the `#version-badge` text in `popup.html` must always be kept in sync. AGENTS.md and the badge use MAJOR.MINOR.PATCH.MICRO (badge prefixed `v`); manifest.json uses MAJOR.MINOR.PATCH (drop the MICRO). Update all three on every commit.
 
@@ -444,6 +444,7 @@ Text already carrying a truncation marker is never re-truncated, and the pipelin
 | `zipFiles` | `true` | ZIP non-image file attachments (at the ZIP root) |
 | `userName` | `'User'` | Label for human turns |
 | `sttPersist` | `false` | Keep mic active when switching tabs — spoofs `document.visibilityState` to prevent Claude.ai's visibility listener and Chrome's ScriptProcessorNode throttle from killing the STT stream |
+| `hideUpgradePrompts` | `false` | Hide the Free plan pill and Code sidebar Upgrade badge on Claude.ai |
 
 Settings loaded fresh at the start of each export. Sub-toggles (`ocr`, `zip`) are disabled in the UI when their parent (`images`) is off.
 
@@ -596,6 +597,15 @@ Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept i
 
 Always visible: output type, your name, header/footer toggle. Everything else sits in collapsible `<details class="group">` sections: Trimming, Thinking & tools, Images & files, Library, Transcripts, Tweaks. All groups are collapsed each time the popup opens. Sub-toggle disabling (`.row.sub.disabled`) works the same inside groups.
 
+## Upgrade prompts
+
+**Tweaks → Hide upgrade prompts** applies to open Claude.ai tabs through the synced setting `hideUpgradePrompts`. The change is reversible and affects two confirmed elements:
+
+- **Free plan pill.** The `Upgrade` link is `a.cds-text-link-underline` inside a `span`. The containing `div.inline-flex.items-center.rounded-lg.h-control` has the rendered text `Free plan\nUpgrade`. Hide the pill, including its dismiss control.
+- **Code sidebar badge.** The badge is `span.border.text-accent.rounded-3xl` inside `span.contents`, in a row with the rendered text `Code\nUpgrade`. Hide the badge and keep the Code link visible.
+
+The content script marks matching nodes with `data-cce-upgrade-hidden`, reapplies the match after page changes, and removes the marks when the setting is turned off. Quota messages and account controls stay visible. No Claude.ai API endpoints are involved.
+
 ## Dev Mode
 
 `devMode` and `autoSync` (`chrome.storage.local`, default false). `devMode` toggles when the popup version badge is tapped 4 times within 2 seconds, and shows `#dev-section`. The library was promoted out of it in 9.0.0.0, so the section is currently an empty placeholder; new experimental UI can go inside it until deliberately promoted. The gate is UI-only: background actions and auto-sync respond regardless. `sttPersist` is not gated.
@@ -729,17 +739,9 @@ Do not acknowledge this message or the context injection in any other way.
 
 Per-chain instructions take priority over global; both can coexist.
 
-**Quota detection + chain icon UI:**
+**Planned quota handoff.** On a confirmed blocking quota notice in an open conversation, show “You ran out of quota. Chain session?” beside Claude’s notice. Clicking the action should archive the latest turns and open the existing Chain picker with that chat selected. The user can switch accounts and continue with **Link and send**. Automatic account switching is a separate future experiment.
 
-Claudette monitors the DOM for quota exhaustion signals — the "You've reached your limit" / "Upgrade" message that appears when a free or Pro account runs out of messages. On detection:
-
-1. A non-intrusive toast appears prompting the user to chain before switching accounts
-2. A chain icon (link/chain glyph, consistent with Claudette's icon aesthetic) is injected near the message input box — always visible proactively, not only on quota hit
-3. Clicking the chain icon opens a dropdown of existing chains — user selects one or creates new
-4. Chain spawn fires: new chat opens, payload injected, DOM scrubbed, Claude responds with the seamless continuation message
-5. User switches accounts manually; the new session registers in the chain under the new org UUID
-
-**Quota signal detection:** Watch for DOM text matching "message limit", "upgrade to continue", "out of messages", or upgrade CTA buttons appearing mid-conversation. The sidebar always has upgrade buttons — only mid-conversation appearance is the reliable signal. Quota-hit upgrade elements are specifically exempted from Module 5's UI Declutter hiding until after chain spawn completes.
+**Open discovery:** Capture a real blocking quota notice in DevTools to verify its rendered text and a scoped DOM hook. Promotional Upgrade controls and approaching-limit warnings are separate signals. The upgrade-prompt tweak preserves quota notices.
 
 ---
 
@@ -761,15 +763,15 @@ If Cache Chat Data is enabled, the attached image is immediately queued for back
 
 Store, organize, and inject reusable prompts directly into the Claude.ai input box.
 
-### Module 5 — UI Declutter
+### Module 5 — Further UI decluttering
 
-Removes or hides intrusive UI elements injected by claude.ai that degrade the experience. Targets specifically:
+The shipped upgrade toggle is documented under **Upgrade prompts**. Future work removes or hides intrusive UI elements injected by claude.ai that degrade the experience. Targets specifically:
 
-- **Upgrade / "Free tier" banners and buttons** — the persistent upgrade CTAs in the sidebar, the mid-conversation quota prompts (after chaining has been triggered, these are no longer useful), and any "Get Claude Pro" overlays
+- **Upgrade / "Free tier" banners and buttons** — the persistent upgrade CTAs in the sidebar, and any "Get Claude Pro" overlays
 - **Upsell tooltips and badges** — any badging on features that nudges toward paid plans
 - **Interstitial prompts** — popups or banners that appear mid-use (cookie notices already dismissed, re-prompted feature announcements, etc.)
 
-**Implementation approach:** CSS injection via `content.js` — `display: none` targeted at stable selectors or `data-*` attributes on the offending elements. MutationObserver catches dynamically injected upgrade elements as Claude.ai's React app re-renders. The goal is zero visual noise from monetization elements without breaking any actual functionality. Upgrade elements injected mid-conversation (quota hits) are specifically exempted from hiding until after chain spawn completes, since they're the quota signal trigger.
+**Implementation approach:** CSS injection via `content.js` — `display: none` targeted at stable selectors or `data-*` attributes on the offending elements. MutationObserver catches dynamically injected upgrade elements as Claude.ai's React app re-renders. The goal is zero visual noise from monetization elements without breaking any actual functionality. Quota notices remain visible so the user can see when their limit resets.
 
 This module is cosmetic only — no API calls, no storage, minimal performance impact.
 

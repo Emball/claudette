@@ -105,6 +105,8 @@
       flex-shrink: 0;
     }
     .switch input { display: none; }
+    .switch .upgrade-toggle { display: block; position: absolute; inset: 0; opacity: 0; }
+    .upgrade-toggle:focus-visible + .switch-track { outline: 2px solid #c8c8c8; outline-offset: 2px; }
     .switch-track {
       position: absolute;
       inset: 0;
@@ -430,6 +432,14 @@
   <details class="group" id="grp-tweaks">
     <summary>Tweaks</summary>
     <div class="row">
+      <label class="label" for="tog-hide-upgrades">Hide upgrade prompts</label>
+      <label class="switch">
+        <input type="checkbox" id="tog-hide-upgrades" class="upgrade-toggle">
+        <span class="switch-track"></span>
+        <span class="switch-thumb"></span>
+      </label>
+    </div>
+    <div class="row">
       <span class="label">Keep mic active when switching tabs <span class="slow-note">(spoofs tab visibility)</span></span>
       <label class="switch">
         <input type="checkbox" id="tog-stt-persist">
@@ -456,7 +466,7 @@
   </div>
 
   <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">
-    <span id="version-badge" style="font-size:9px;color:#333;cursor:default;user-select:none;letter-spacing:0.04em;">v9.3.3.0</span>
+    <span id="version-badge" style="font-size:9px;color:#333;cursor:default;user-select:none;letter-spacing:0.04em;">v9.4.0.0</span>
     <div class="status" id="status" style="margin-top:0;"></div>
   </div>
 
