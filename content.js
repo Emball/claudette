@@ -470,10 +470,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 // ── Library export (triggered from popup) ────────────────────────────────────
-// Popup can't call exportBulk directly (no DOM/URL.createObjectURL).
-// It sends exportLibraryZip here; we page convs from bg in size-bounded chunks, one ZIP each.
+// The content script reads the compressed snapshot and builds ZIPs locally. Only
+// control messages and final counts pass between the popup and the tab.
 
-const LIB_EXPORT_MAX_CHARS = 16000000;
+const LIBRARY_PART_BYTES = 16 * 1024 * 1024;
+let libraryExportRunning = false;
 
 function zipSlug(s) {
   return String(s).replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'account';
@@ -481,48 +482,79 @@ function zipSlug(s) {
 
 async function exportLibraryChunks(settings) {
   let currentOrg = null;
-  try { currentOrg = await getOrgId(); }
-  catch (err) { console.warn('[cce] library export: could not detect the logged-in account:', err.message); }
-
-  const plan = await sendToBackground('exportLibraryBegin');
-  let total = 0, parts = 0;
-  try {
-    for (const acct of plan.accounts) {
-      const imagesOk = settings.images && acct.orgId === currentOrg;
-      if (settings.images && !imagesOk)
-        console.log(`[cce] library export: images skipped for ${acct.label} (not the logged-in account)`);
-      const s = { ...settings, images: imagesOk };
-      let offset = 0, part = 1;
-      while (offset < acct.count) {
-        const page = await sendToBackground('exportLibraryPage', { orgId: acct.orgId, offset, maxChars: LIB_EXPORT_MAX_CHARS });
-        await exportBulk(page.results, s, {
-          zipName: `claudette_${zipSlug(acct.label)}_part${part}.zip`,
-          progressPrefix: `${acct.label} · part ${part}`,
-        });
-        total += page.results.length;
-        parts++;
-        part++;
-        if (page.nextOffset <= offset) break;
-        offset = page.nextOffset;
-      }
-    }
-  } finally {
-    sendToBackground('exportLibraryEnd').catch(err => console.warn('[cce] exportLibraryEnd failed:', err.message));
+  if (settings.images) {
+    try { currentOrg = await getOrgId(); }
+    catch (err) { console.warn('[cce] library export: could not detect the logged-in account:', err.message); }
   }
-  return { total, parts };
+
+  const { library = {}, accountRegistry = {} } = await chrome.storage.local.get(['library', 'accountRegistry']);
+  let total = 0, parts = 0, skipped = 0;
+  for (const [orgId, entries] of Object.entries(library)) {
+    const label = libraryAccountLabel(accountRegistry, orgId, orgId.slice(0, 8));
+    const accountSettings = { ...settings, images: settings.images && orgId === currentOrg };
+    const chats = Object.values(entries).sort((a, b) =>
+      (a.created_at || '').localeCompare(b.created_at || '') || a.uuid.localeCompare(b.uuid));
+    let batch = [], batchBytes = 0, part = 1;
+
+    const downloadPart = async () => {
+      await exportBulk(batch, accountSettings, {
+        zipName: `claudette_${zipSlug(label)}_part${part}.zip`,
+        progressPrefix: `${label} · part ${part}`,
+      });
+      total += batch.length;
+      parts++;
+      part++;
+      batch = [];
+      batchBytes = 0;
+    };
+
+    for (const chat of chats) {
+      let decoded;
+      try {
+        decoded = await decodeLibraryArchive(chat.messages_z);
+      } catch (err) {
+        skipped++;
+        console.error(`[cce] could not read archived chat ${chat.uuid}:`, err.message);
+        continue;
+      }
+      if (batch.length && batchBytes + decoded.bytes > LIBRARY_PART_BYTES) await downloadPart();
+      batch.push({
+        success: true,
+        data: {
+          uuid: chat.uuid,
+          name: chat.name || chat.uuid,
+          created_at: chat.created_at || null,
+          updated_at: chat.updated_at || null,
+          current_leaf_message_uuid: chat.current_leaf_message_uuid || null,
+          chat_messages: decoded.messages,
+        },
+      });
+      batchBytes += decoded.bytes;
+      if (batchBytes >= LIBRARY_PART_BYTES) await downloadPart();
+    }
+    if (batch.length) await downloadPart();
+  }
+  return { total, parts, skipped };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.action !== 'exportLibraryZip') return;
+  if (libraryExportRunning) {
+    sendResponse({ success: false, error: 'Library export already running' });
+    return false;
+  }
+  libraryExportRunning = true;
   (async () => {
     try {
       await ensureLibs();
       const settings = await loadSettings();
-      const { total, parts } = await exportLibraryChunks(settings);
-      sendResponse({ success: true, total, parts });
+      const counts = await exportLibraryChunks(settings);
+      sendResponse({ success: true, ...counts });
     } catch (err) {
       console.error('[cce] exportLibraryZip failed:', err.message);
       sendResponse({ success: false, error: err.message });
+    } finally {
+      libraryExportRunning = false;
     }
   })();
   return true;

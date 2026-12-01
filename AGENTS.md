@@ -7,7 +7,7 @@ The repo is public. The extension is not on the Chrome Web Store — install is 
 
 **Extension ID:** pinned to `abnjkpfoigcpoheapafkjnnkfeapnilo` by the `key` field in `manifest.json`, so settings (`chrome.storage.sync`) and the library (`chrome.storage.local`) survive reinstalls and path changes. Without the key an unpacked extension's ID depends on its folder path.
 
-**Current version: 9.3.1.0**
+**Current version: 9.3.2.0**
 
 **Version sync:** The version in this file, the `"version"` field in `manifest.json`, and the `#version-badge` text in `popup.html` must always be kept in sync. AGENTS.md and the badge use MAJOR.MINOR.PATCH.MICRO (badge prefixed `v`); manifest.json uses MAJOR.MINOR.PATCH (drop the MICRO). Update all three on every commit.
 
@@ -289,6 +289,7 @@ Key fields:
 - `preview_asset.image_width` / `image_height`: dimensions, used for photo vs screenshot fingerprinting
 - `thumbnail_asset.url`: smaller version, not used currently
 - `extracted_content` / `text` / `content`: for document attachments, one of these holds the extracted text — check all three
+- Some uploaded source files have only metadata, including `file_uuid`, `size_bytes` and `download_source`, with none of those text fields. Their bytes are unavailable through the observed conversation response. The download request for this variant still needs a DevTools Network trace.
 
 **File preview fetch:** `GET {preview_asset.url}` with `credentials: 'include'` returns the image blob. This is what we fetch for OCR and photo classification.
 
@@ -521,7 +522,7 @@ screenshot (score < 2):
 
 **Cancel button disambiguation:** `findCancelButton()` returns `null` immediately if no checkboxes are checked. The selection bar Cancel only ever appears alongside checked conversations — if nothing is checked, any Cancel on screen belongs to something else (e.g. message edit toolbar) and must be ignored. This is the definitive discriminator; no selector-based heuristics needed.
 
-**Clipboard export:** `copyChatText(conv, settings)` in `exporter.js` runs the same `conversationToText()` pipeline and writes the result to `navigator.clipboard`. Requires `clipboardWrite` permission in manifest. Image blobs are not included (labels and OCR text are). `window.copyChatText` is exposed for content.js. The manifest injects `jszip.min.js`, `image_classifier.js`, `transcript.js`, `exporter.js`, `chain.js` and `content.js` into one isolated-world scope, so they share globals; `ensureLibs()` only verifies they are present and throws if not.
+**Clipboard export:** `copyChatText(conv, settings)` in `exporter.js` runs the same `conversationToText()` pipeline and writes the result to `navigator.clipboard`. Requires `clipboardWrite` permission in manifest. Image blobs are not included (labels and OCR text are). `window.copyChatText` is exposed for content.js. The manifest injects `jszip.min.js`, `image_classifier.js`, `transcript.js`, `exporter.js`, `chain.js`, `library_data.js` and `content.js` into one isolated-world scope, so they share globals; `ensureLibs()` only verifies they are present and throws if not.
 
 ---
 
@@ -571,7 +572,7 @@ screenshot (score < 2):
 }
 ```
 
-Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept in full: `text`, `thinking` (with summaries), `artifact` content, `context` bodies. `tool_use` keeps name, title and `input` (string fields capped at 100,000 chars, oversized object fields dropped, both logged); `tool_result` is dropped; `document` blocks keep their name and available text in new or refreshed entries. Attachments drop blobs and thumbnails, keep `preview_path` (query string stripped) and image dimensions, and non-image attachments keep `extracted_content`. Library exports with `toolContent` on render tool inputs but never results. Chats synced before inputs were stored have none until that account is cleared and synced again. New or refreshed entries save `current_leaf_message_uuid`, so library exports and the archive reader can show the active branch. Older entries without a leaf keep their stored order. Decompress with `decompress(entry.messages_z)`.
+Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept in full: `text`, `thinking` (with summaries), `artifact` content, `context` bodies. `tool_use` keeps name, title and `input` (string fields capped at 100,000 chars, oversized object fields dropped, both logged); `tool_result` is dropped; `document` blocks keep their name and available text in new or refreshed entries. Attachments drop blobs and thumbnails, keep `preview_path` (query string stripped) and image dimensions, and non-image attachments keep `extracted_content`. Library exports with `toolContent` on render tool inputs but never results. Chats synced before inputs were stored have none until that account is cleared and synced again. New or refreshed entries save `current_leaf_message_uuid`, so library exports and the archive reader can show the active branch. Older entries without a leaf keep their stored order. The archive reader and exporter use `decodeLibraryArchive(entry.messages_z)` from `library_data.js`.
 
 **Sync flow:** `sweepAccount` (the popup button, or `auto: true` from `content.js`) calls `startSync` and replies `{started, alreadyRunning}` immediately. `syncAccount` runs detached from the message channel, so closing the popup cannot interrupt it, and only one sync runs at a time. It detects the logged-in account, lists all its chats (paginated), and fetches those missing from the library or whose `updated_at` differs from the stored copy, in batches of 20 in parallel with starts staggered by 200ms. The library is written after each batch. Chats deleted on claude.ai stay archived. A chat that fails to fetch is skipped and retried on the next sync (`sweepDone` stays false). Manual syncs always run and report errors; `auto` syncs are skipped when that account's `sweepCompletedAt` is under 10 minutes old, and stay silent when no account is logged in.
 
@@ -581,7 +582,7 @@ Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept i
 
 `library` is a single storage key holding every account, so each sync, stats call and search loads all of it into memory.
 
-**Export:** the popup button sends `exportLibraryZip` to the active claude.ai tab. `content.js` calls `exportLibraryBegin` (background loads a snapshot of `library`, dropped after 60s idle, and returns the accounts with chat counts), then per account pages `exportLibraryPage` (`{orgId, offset, maxChars}`: chats sorted by `created_at`, decompressed until ~16M characters, each tagged with `_accountEmail`, `_accountName`, `_orgId`) and runs `exportBulk` on each page under the current export settings, one ZIP per page named `claudette_{account}_part{N}.zip`; `exportLibraryEnd` frees the snapshot. Images are fetched only for the logged-in account (other accounts' files need their own session); other accounts export with images off. Chrome may ask once to allow multiple downloads. There is no JSONL output.
+**Export:** the popup sends `exportLibraryZip` to the active Claude.ai tab. Its content script reads the compressed `library` snapshot from extension storage, decompresses chats in creation order, and passes batches to `exportBulk`. ZIPs target 16 MiB of decoded data per part. An oversized chat gets its own ZIP. Conversation data stays in the tab during export, so it does not hit the 64 MiB runtime-message limit observed in DevTools. ZIPs are named `claudette_{account}_part{N}.zip`. Images are fetched only for the logged-in account. Unreadable entries are logged and counted in the popup. Chrome may ask once to allow multiple downloads.
 
 **Popup UI:** the Library group (see Popup Layout). Account detection runs the first time the group is opened. Shows the current account, the Auto-sync toggle, a Sync this account now button with a progress bar driven by `sweepStatus`, a stored-size line (`getBytesInUse('library')` plus chat and account counts), an account list with per-account clear (`clearLibrary` with `orgId`; refused while a sync runs; without `orgId` it removes `library` and any legacy `sweepCursor`, not `accountRegistry`), a Search library button (opens `search.html` in a tab), and the export button. `detectOrgAndAccount` runs when the section is first revealed.
 
@@ -601,7 +602,7 @@ Always visible: output type, your name, header/footer toggle. Everything else si
 
 ## Message Actions
 
-`background.js` handles: `ocr`, `detectOrgId`, `detectOrgAndAccount`, `fetchConversation`, `fetchAllConversations`, `fetchProjects`, `selectedExport`, `bulkExport`, `sweepAccount`, `exportLibraryBegin`, `exportLibraryPage`, `exportLibraryEnd`, `getLibraryStats`, `clearLibrary`. `chain_background.js` handles `chainCatalog`, `chainCreate`, `chainReadChat`, `chainStartLink`, `chainCancelLink`, and `chainVisit`. `content.js` handles `exportLibraryZip` and sends `sweepAccount` with `auto: true`.
+`background.js` handles: `ocr`, `detectOrgId`, `detectOrgAndAccount`, `fetchConversation`, `fetchAllConversations`, `fetchProjects`, `selectedExport`, `bulkExport`, `sweepAccount`, `getLibraryStats`, `clearLibrary`. `chain_background.js` handles `chainCatalog`, `chainCreate`, `chainReadChat`, `chainStartLink`, `chainCancelLink`, and `chainVisit`. `content.js` handles `exportLibraryZip` and sends `sweepAccount` with `auto: true`.
 
 ---
 

@@ -187,39 +187,6 @@ async function decompressSized(b64, maxBytes = Infinity) {
   return { value: JSON.parse(new TextDecoder().decode(out)), size: out.byteLength };
 }
 
-async function decompress(b64) {
-  return (await decompressSized(b64)).value;
-}
-
-// Library export snapshot: loaded once per export, dropped after 60s idle.
-let libraryCache = null;
-let libraryCacheTimer = null;
-
-function dropLibraryCache() {
-  clearTimeout(libraryCacheTimer);
-  libraryCache = null;
-  libraryCacheTimer = null;
-}
-
-async function getLibraryCached() {
-  if (!libraryCache) {
-    const stored = await chrome.storage.local.get(['library', 'accountRegistry']);
-    libraryCache = { library: stored.library || {}, registry: stored.accountRegistry || {} };
-    console.log('[bg] library snapshot loaded for export');
-  }
-  clearTimeout(libraryCacheTimer);
-  libraryCacheTimer = setTimeout(dropLibraryCache, 60000);
-  return libraryCache;
-}
-
-function sortedConvs(library, orgId) {
-  return Object.values(library[orgId] || {}).sort((a, b) => {
-    const ta = a.created_at || '', tb = b.created_at || '';
-    return ta < tb ? -1 : ta > tb ? 1 : (a.uuid < b.uuid ? -1 : 1);
-  });
-}
-
-
 // --- Concurrency queue ---
 // Fetches up to FETCH_CONCURRENCY conversations in parallel.
 // Pauses when estimated memory use crosses MEM_CEILING_MB.
@@ -561,77 +528,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'sweepAccount') {
     const started = startSync(request.auto ? 'auto' : 'manual');
     sendResponse({ success: true, started, alreadyRunning: !started });
-    return false;
-  }
-
-  if (request.action === 'exportLibraryBegin') {
-    (async () => {
-      try {
-        const { library, registry } = await getLibraryCached();
-        const accounts = Object.keys(library)
-          .map(orgId => {
-            const a = registry[orgId] || {};
-            return { orgId, label: a.email || a.orgName || orgId.slice(0, 8), count: Object.keys(library[orgId]).length };
-          })
-          .filter(a => a.count > 0);
-        sendResponse({ success: true, accounts, total: accounts.reduce((n, a) => n + a.count, 0) });
-      } catch (err) {
-        console.error('[bg] exportLibraryBegin error:', err);
-        sendResponse({ success: false, error: err.message });
-      }
-    })();
-    return true;
-  }
-
-  if (request.action === 'exportLibraryPage') {
-    (async () => {
-      try {
-        const { orgId, offset = 0, maxChars = 16000000 } = request;
-        const { library, registry } = await getLibraryCached();
-        const acct = registry[orgId] || { orgId };
-        const convs = sortedConvs(library, orgId);
-        const results = [];
-        let chars = 0, next = offset;
-        while (next < convs.length && (results.length === 0 || chars < maxChars)) {
-          const conv = convs[next++];
-          let messages = [];
-          if (conv.messages_z) {
-            try {
-              const d = await decompressSized(conv.messages_z);
-              messages = d.value;
-              chars += d.size;
-            } catch (err) {
-              console.error(`[bg] exportLibraryPage: could not decode ${conv.uuid}:`, err.message);
-            }
-          }
-          results.push({
-            success: true,
-            data: {
-              uuid:          conv.uuid,
-              name:          conv.name || conv.uuid,
-              created_at:    conv.created_at || null,
-              updated_at:    conv.updated_at || null,
-              chat_messages: messages,
-              current_leaf_message_uuid: conv.current_leaf_message_uuid || null,
-              _accountEmail: acct.email || null,
-              _accountName:  acct.orgName || null,
-              _orgId:        orgId,
-            },
-          });
-        }
-        console.log(`[bg] exportLibraryPage ${orgId}: ${results.length} chats, ${(chars / 1048576).toFixed(1)} MB, next=${next}/${convs.length}`);
-        sendResponse({ success: true, results, nextOffset: next, total: convs.length });
-      } catch (err) {
-        console.error('[bg] exportLibraryPage error:', err);
-        sendResponse({ success: false, error: err.message });
-      }
-    })();
-    return true;
-  }
-
-  if (request.action === 'exportLibraryEnd') {
-    dropLibraryCache();
-    sendResponse({ success: true });
     return false;
   }
 

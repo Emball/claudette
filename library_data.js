@@ -1,10 +1,15 @@
-// Shared helpers for the offline library pages.
-async function decodeLibraryMessages(encoded) {
+// Shared helpers for reading the offline library.
+async function decodeLibraryArchive(encoded) {
   const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
   const stream = new Response(bytes).body.pipeThrough(new DecompressionStream('deflate-raw'));
-  const messages = await new Response(stream).json();
+  const raw = await new Response(stream).arrayBuffer();
+  const messages = JSON.parse(new TextDecoder().decode(raw));
   if (!Array.isArray(messages)) throw new Error('Invalid conversation archive');
-  return messages;
+  return { messages, bytes: raw.byteLength };
+}
+
+async function decodeLibraryMessages(encoded) {
+  return (await decodeLibraryArchive(encoded)).messages;
 }
 
 function libraryAccountLabel(registry, orgId, fallback) {
