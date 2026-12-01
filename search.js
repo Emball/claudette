@@ -6,7 +6,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 
 const $ = id => document.getElementById(id);
 const qEl = $('q'), accountEl = $('account'), senderEl = $('sender');
-const sortEl = $('sort'), reloadEl = $('reload');
+const sortEl = $('sort'), thenSortEl = $('then-sort'), reloadEl = $('reload');
 const statusEl = $('status'), resultsEl = $('results'), moreEl = $('more');
 
 let library = {};
@@ -175,10 +175,7 @@ function matchChat(e, terms, sender) {
 function runSearch() {
   if (!ready) return;
   const terms = parseQuery(qEl.value);
-  resultsEl.replaceChildren();
-  moreEl.hidden = true;
   matches = [];
-  shown = 0;
 
   const org = accountEl.value;
   const sender = senderEl.value;
@@ -187,45 +184,50 @@ function runSearch() {
     const result = matchChat(e, terms, sender);
     if (result) matches.push(result);
   }
-  const sort = sortEl.value === 'auto' ? (terms.length ? 'relevance' : 'newest') : sortEl.value;
-  matches.sort((a, b) => compareMatches(a, b, sort));
   const empty = !index.length;
   statusEl.textContent = empty
     ? 'Library is empty. Sync an account from the extension’s Library menu.'
     : libraryLength(matches.length, 'chat') + (terms.length ? ' matching' : '') +
       (org ? ` in ${accountLabel(org)}` : '') +
       (failedCount ? ` · ${libraryLength(failedCount, 'unreadable archive')}` : '');
+  sortResults();
+}
+
+function sortResults() {
+  if (!ready) return;
+  const primary = sortEl.value === 'auto'
+    ? (matches[0]?.terms.length ? 'relevance' : 'newest')
+    : sortEl.value;
+  const secondary = thenSortEl.value;
+  matches.sort((a, b) => compareMatches(a, b, primary) || compareMatches(a, b, secondary) ||
+    compareMatches(a, b, 'newest') || a.e.title.localeCompare(b.e.title) ||
+    a.e.orgId.localeCompare(b.e.orgId) || a.e.uuid.localeCompare(b.e.uuid));
+  resultsEl.replaceChildren();
+  shown = 0;
   showMore();
 }
 
 function compareMatches(a, b, sort) {
-  const newest = b.e.created - a.e.created;
-  let difference = 0;
   switch (sort) {
+    case 'newest':
+      return b.e.created - a.e.created;
     case 'oldest':
-      difference = (a.e.created || Infinity) - (b.e.created || Infinity);
-      break;
+      return ((a.e.created || Infinity) - (b.e.created || Infinity)) || 0;
     case 'updated':
-      difference = b.e.updated - a.e.updated;
-      break;
+      return b.e.updated - a.e.updated;
     case 'account':
-      difference = a.e.account.localeCompare(b.e.account);
-      break;
+      return a.e.account.localeCompare(b.e.account);
     case 'messages':
-      difference = (b.e.messageCount ?? -1) - (a.e.messageCount ?? -1);
-      break;
+      return (b.e.messageCount ?? -1) - (a.e.messageCount ?? -1);
     case 'length':
-      difference = (b.e.chars ?? -1) - (a.e.chars ?? -1);
-      break;
+      return (b.e.chars ?? -1) - (a.e.chars ?? -1);
     case 'title':
-      difference = a.e.title.localeCompare(b.e.title);
-      break;
+      return a.e.title.localeCompare(b.e.title);
     case 'relevance':
-      difference = b.titleHits - a.titleHits || b.occurrences - a.occurrences || b.matchedMessages - a.matchedMessages;
-      break;
+      return b.titleHits - a.titleHits || b.occurrences - a.occurrences || b.matchedMessages - a.matchedMessages;
+    default:
+      return 0;
   }
-  return difference || newest || a.e.title.localeCompare(b.e.title) ||
-    a.e.orgId.localeCompare(b.e.orgId) || a.e.uuid.localeCompare(b.e.uuid);
 }
 
 function showMore() {
@@ -329,7 +331,11 @@ qEl.addEventListener('keydown', ev => { if (ev.key === 'Enter') { clearTimeout(d
 accountEl.addEventListener('change', runSearch);
 senderEl.addEventListener('change', runSearch);
 moreEl.addEventListener('click', showMore);
-sortEl.addEventListener('change', runSearch);
+for (const option of sortEl.options) {
+  if (option.value !== 'auto') thenSortEl.add(new Option(option.textContent, option.value));
+}
+sortEl.addEventListener('change', sortResults);
+thenSortEl.addEventListener('change', sortResults);
 
 async function reloadLibrary() {
   reloadEl.disabled = true;

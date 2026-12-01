@@ -1,4 +1,4 @@
-// Read-only chat reader. Message bodies are rendered as text and code from local storage.
+// Read-only chat reader backed by local storage.
 const chatElement = id => document.getElementById(id);
 const originalLink = chatElement('original');
 const archiveStatus = chatElement('state');
@@ -7,32 +7,17 @@ const branchToggle = chatElement('branch');
 const archiveParams = new URLSearchParams(location.search);
 const archiveId = /^[a-f0-9-]{36}$/i;
 
-function appendMessageText(parent, value) {
-  if (typeof value !== 'string' || !value) return;
-  const add = (tag, text) => {
-    if (!text) return;
-    const element = document.createElement(tag);
-    if (tag === 'div') element.className = 'turn-text';
-    element.textContent = text;
-    parent.append(element);
-  };
-  const code = /^(`{3,})[^`\n]*\n([\s\S]*?)^\1[ \t]*(?:\r?$)/gm;
-  let offset = 0;
-  const normalized = value.replace(/\r\n/g, '\n');
-  for (const match of normalized.matchAll(code)) {
-    add('div', normalized.slice(offset, match.index));
-    add('pre', match[2]);
-    offset = match.index + match[0].length;
-  }
-  add('div', normalized.slice(offset));
+function isMarkdownFile(name) {
+  return /\.(?:md|markdown|mdown)$/i.test(name);
 }
 
-function addDisclosure(parent, label, text) {
+function addDisclosure(parent, label, text, markdown = true) {
   const details = document.createElement('details');
   const summary = document.createElement('summary');
   summary.textContent = label;
   details.append(summary);
-  appendMessageText(details, text);
+  if (markdown) appendArchiveMarkdown(details, text);
+  else if (typeof text === 'string' && text) details.append(archiveCode(text));
   parent.append(details);
 }
 
@@ -55,21 +40,24 @@ function renderArchiveMessage(message, isMatch) {
   turn.append(header);
 
   for (const block of libraryMessageBlocks(message)) {
-    if (block.type === 'text') appendMessageText(turn, block.text);
+    if (block.type === 'text') appendArchiveMarkdown(turn, block.text);
     else if (block.type === 'thinking') {
       const thought = [block.thinking, ...(block.summaries || []).map(item => item?.summary)].filter(Boolean).join('\n\n');
       if (thought) addDisclosure(turn, 'Thinking', thought);
     } else if (block.type === 'artifact') {
-      addDisclosure(turn, block.title || 'Artifact', block.content);
+      const title = block.title || 'Artifact';
+      addDisclosure(turn, title, block.content,
+        isMarkdownFile(title) || /^(?:md|markdown)$/i.test(block.language || ''));
     } else if (block.type === 'document') {
       const content = block.text || block.document?.text || block.document?.content;
-      addDisclosure(turn, block.name || block.document?.name || 'Document', content || 'No archived document text.');
+      const name = block.name || block.document?.name || 'Document';
+      addDisclosure(turn, name, content || 'No archived document text.', isMarkdownFile(name));
     } else if (block.type === 'context') {
       addDisclosure(turn, 'Pasted context', block.body || block.text || block.content);
     } else if (block.type === 'tool_use' || block.type === 'tool_result') {
       const input = block.input?.command || (block.input ? JSON.stringify(block.input, null, 2) : '');
       const output = Array.isArray(block.content) ? block.content.map(item => item.text || '').join('\n') : block.content;
-      addDisclosure(turn, block.title || block.name || 'Tool', input || output);
+      addDisclosure(turn, block.title || block.name || 'Tool', input || output, false);
     }
   }
 
@@ -77,7 +65,7 @@ function renderArchiveMessage(message, isMatch) {
     const filename = attachment.file_name || attachment.name || 'Attachment';
     const text = attachment.extracted_content || attachment.text || attachment.content;
     if (typeof text === 'string' && text) {
-      addDisclosure(turn, filename, text);
+      addDisclosure(turn, filename, text, isMarkdownFile(filename));
     } else {
       const label = document.createElement('span');
       label.className = 'attachment';

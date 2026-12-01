@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Claudette — Search library</title>
 <style>
   body { background:#1a1a1a; color:#e8e8e8; font:14px -apple-system,'Segoe UI',sans-serif; max-width:860px; margin:24px auto; padding:0 16px; }
@@ -9,6 +10,9 @@
   #controls { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   #q { flex:1; min-width:260px; background:#1c1c1c; color:#e8e8e8; border:1px solid #333; border-radius:6px; padding:9px 10px; font:14px inherit; }
   select, button { background:#2a2a2a; color:#e8e8e8; border:1px solid #333; border-radius:6px; padding:8px 10px; font:13px inherit; cursor:pointer; }
+  .sort-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-top:10px; }
+  .sort-controls label { display:flex; align-items:center; gap:6px; color:#bdbdbd; font-size:12px; max-width:100%; }
+  .sort-controls select { min-width:0; }
   button:hover, select:hover { background:#333; }
   #status { color:#9a9a9a; font-size:12px; min-height:16px; margin:10px 0; }
   .result { border-bottom:1px solid #262626; padding:10px 0; }
@@ -32,18 +36,27 @@
       <option value="human">My messages</option>
       <option value="assistant">Claude's messages</option>
     </select>
-    <select id="sort" aria-label="Sort chats">
-      <option value="auto">Automatic · best match when searching</option>
-      <option value="newest">Created · newest first</option>
-      <option value="oldest">Created · oldest first</option>
-      <option value="updated">Recently updated</option>
-      <option value="account">Account · A to Z</option>
-      <option value="messages">Most messages</option>
-      <option value="length">Longest text</option>
-      <option value="title">Title · A to Z</option>
-      <option value="relevance">Search relevance · titles first</option>
-    </select>
     <button id="reload" title="Re-read the library after a sweep">Reload</button>
+  </div>
+  <div class="sort-controls">
+    <label for="sort">Sort by
+      <select id="sort">
+        <option value="auto">Automatic · best match when searching</option>
+        <option value="newest">Created · newest first</option>
+        <option value="oldest">Created · oldest first</option>
+        <option value="updated">Recently updated</option>
+        <option value="account">Account · A to Z</option>
+        <option value="messages">Most messages</option>
+        <option value="length">Longest text</option>
+        <option value="title">Title · A to Z</option>
+        <option value="relevance">Search relevance · titles first</option>
+      </select>
+    </label>
+    <label for="then-sort">Then by
+      <select id="then-sort">
+        <option value="">None</option>
+      </select>
+    </label>
   </div>
   <div id="status" role="status">Loading library…</div>
   <div id="results"></div>

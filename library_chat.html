@@ -20,7 +20,25 @@
   .turn.match { outline:2px solid #899f7a; outline-offset:6px; border-radius:8px; }
   .turn-header { display:flex; flex-wrap:wrap; align-items:baseline; gap:10px; margin-bottom:8px; color:#c2d9af; }
   .turn-header time { color:#b0b8aa; font-size:12px; }
-  .turn-text { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0; }
+  .archive-markdown { overflow-wrap:anywhere; }
+  .archive-markdown > :first-child { margin-top:0; }
+  .archive-markdown > :last-child { margin-bottom:0; }
+  .archive-markdown > p { margin:0.75em 0; }
+  .archive-markdown :is(h2,h3,h4,h5,h6) { line-height:1.3; margin:1.1em 0 0.45em; }
+  .archive-markdown h2 { font-size:1.35em; }
+  .archive-markdown h3 { font-size:1.18em; }
+  .archive-markdown ul, .archive-markdown ol { padding-inline-start:1.55em; }
+  .archive-markdown li + li { margin-top:0.25em; }
+  .archive-task { list-style:none; }
+  .archive-markdown blockquote { margin:0.8em 0; padding-inline-start:0.9em; border-inline-start:3px solid #636f5d; color:#bfc9ba; }
+  .archive-markdown hr { border:0; border-top:1px solid #494f46; margin:1em 0; }
+  .archive-markdown img { display:block; max-width:100%; height:auto; margin-block:8px; border-radius:8px; }
+  .archive-markdown :not(pre) > code { background:#333c32; border-radius:4px; padding:0.12em 0.32em; }
+  .archive-table { overflow-x:auto; margin:0.9em 0; }
+  .archive-table table { border-collapse:collapse; font-size:0.92em; min-width:65%; }
+  .archive-table th, .archive-table td { border:1px solid #414b3f; padding:6px 10px; text-align:start; }
+  .archive-table th { background:#30392d; }
+  .archive-verbatim { white-space:pre-wrap; }
   pre { background:#20251f; border:1px solid #3a4038; border-radius:8px; padding:12px; overflow:auto; line-height:1.45; }
   details { margin:8px 0; background:#232720; padding:8px 12px; border:1px solid #3a4038; border-radius:8px; }
   summary { color:#c2d9af; cursor:pointer; overflow-wrap:anywhere; }
@@ -46,6 +64,8 @@
     <div id="messages" aria-label="Conversation messages"></div>
   </main>
   <script src="library_data.js"></script>
+  <script src="vendor/marked.umd.js"></script>
+  <script src="library_markdown.js"></script>
   <script src="library_chat.js"></script>
 </body>
 </html>
