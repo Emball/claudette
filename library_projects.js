@@ -8,8 +8,9 @@ let projectState = {};
 let projectArchive = [];
 let projectNames = [];
 let projectChainChats = new Set();
-let legacyChainSignature = '';
-let legacySuggestions = [];
+let legacyWorker = null;
+let legacyScanReady = false;
+let legacyReviewSignature = null;
 
 function projectElement(tag, text = '') {
   const element = document.createElement(tag);
@@ -98,9 +99,107 @@ function renderProjectChains() {
   }
 }
 
-function renderLegacySuggestions(candidates) {
+function legacyScanStatus(message, heading = 'Detected chains') {
+  document.getElementById('legacy-heading').textContent = heading;
+  const status = projectElement('p', message);
+  legacyList.replaceChildren(status);
+  return status;
+}
+
+function resetLegacyScan() {
+  legacyWorker?.terminate();
+  legacyWorker = null;
+  legacyScanReady = false;
+  legacyReviewSignature = null;
+  legacyScanStatus('Waiting for the library index…');
+}
+
+function startLegacyScan(chats, library) {
+  const archived = chats.filter(chat => !chat.unreadable && library[chat.orgId]?.[chat.uuid]?.messages_z);
+  if (!archived.length) {
+    renderLegacySuggestions([], 0);
+    return;
+  }
+
+  let worker = null;
+  let phase = 'anchors';
+  let offset = 0;
+  const total = archived.length.toLocaleString();
+  const fail = error => {
+    if (legacyWorker !== worker) return;
+    worker?.terminate();
+    legacyWorker = null;
+    legacyScanReady = false;
+    console.error('[legacy chains] scan failed:', error);
+    legacyScanStatus('Could not scan archived pastes. Reload the library to retry.', 'Detected chains · scan failed');
+  };
+
+  const send = message => {
+    try { worker.postMessage(message); }
+    catch (error) { fail(error.message); }
+  };
+
+  try {
+    worker = new Worker('library_legacy_worker.js');
+    legacyWorker = worker;
+    const progress = legacyScanStatus(`Preparing excerpts from ${total} chats…`, 'Detected chains · scanning…');
+    worker.onerror = event => fail(event.message);
+    worker.onmessageerror = () => fail('Could not read the scan result.');
+    worker.onmessage = ({ data }) => {
+      if (legacyWorker !== worker) return;
+      if (data.type === 'failed') {
+        fail(data.error);
+      } else if (data.type === 'scanned') {
+        legacyScanReady = true;
+        refreshLegacySuggestions();
+      } else if (data.type === 'complete') {
+        if (data.signature !== legacyReviewSignature) return;
+        const byId = new Map(projectArchive.map(chat => [archiveChatKey(chat), chat]));
+        const groups = data.groups.map(group => group.map(id => byId.get(id)));
+        renderLegacySuggestions(groups, data.unreadable);
+      } else if (data.type === 'advance') {
+        if (offset === archived.length) {
+          if (phase === 'anchors') {
+            phase = 'scan';
+            offset = 0;
+            send({ type: 'prepare' });
+          } else send({ type: 'finish' });
+          return;
+        }
+        if (offset % 25 === 0) {
+          const label = phase === 'anchors' ? 'Preparing excerpts' : 'Matching pastes';
+          progress.textContent = `${label} · ${offset.toLocaleString()} of ${total} chats…`;
+        }
+        const chat = archived[offset];
+        send({ type: phase, offset, archive: library[chat.orgId][chat.uuid].messages_z });
+        offset++;
+      }
+    };
+    send({
+      type: 'start',
+      chats: archived.map(({ orgId, uuid, title, created }) => ({ orgId, uuid, title, created })),
+    });
+  } catch (error) {
+    fail(error.message);
+  }
+}
+
+function refreshLegacySuggestions() {
+  if (!legacyScanReady) return;
+  const chains = Object.values(projectState.chains || {}).map(chain => ({
+    sessions: chain.sessions.map(({ orgId, convId }) => ({ orgId, convId })),
+  }));
+  const signature = JSON.stringify(chains);
+  if (signature === legacyReviewSignature) return;
+  legacyReviewSignature = signature;
+  legacyWorker.postMessage({ type: 'review', chains, signature });
+}
+
+function renderLegacySuggestions(candidates, unreadableLegacyArchives) {
   legacyList.replaceChildren();
   document.getElementById('legacy-heading').textContent = `Detected chains (${candidates.length})`;
+  if (unreadableLegacyArchives)
+    legacyList.append(projectElement('p', `${libraryLength(unreadableLegacyArchives, 'archive')} could not be scanned.`));
   if (!candidates.length) {
     legacyList.append(projectElement('p', 'No unconfirmed matches found in archived pastes.'));
     return;
@@ -126,13 +225,7 @@ function renderLegacySuggestions(candidates) {
 }
 
 function loadProjects(state, chats, preferred = projectFilterEl.value) {
-  const chains = Object.values(state.chains || {});
-  const signature = JSON.stringify(chains.map(chain => chain.sessions.map(archiveChatKey)));
-  if (chats !== projectArchive || signature !== legacyChainSignature) {
-    legacySuggestions = legacyPriorChats(chats, chains);
-    legacyChainSignature = signature;
-    projectArchive = chats;
-  }
+  projectArchive = chats;
   projectState = state;
   projectNames = libraryProjectNames(state);
   const previous = projectFilterEl.value;
@@ -142,7 +235,7 @@ function loadProjects(state, chats, preferred = projectFilterEl.value) {
   renderProjectChains();
   if (projectFilterEl.value && projectFilterEl.value !== previous)
     document.getElementById('project-chains-panel').open = true;
-  renderLegacySuggestions(legacySuggestions);
+  refreshLegacySuggestions();
 }
 
 function chatVisibleInProject(chat, searching) {

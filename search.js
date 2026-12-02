@@ -1,7 +1,7 @@
 // search.js — full-text search over the local library. Extension page, no network.
 
 const PAGE_SIZE = 50;
-const INDEX_BATCH = 16;
+const INDEX_BATCH = 8;
 const SEARCH_DEBOUNCE_MS = 200;
 
 const $ = id => document.getElementById(id);
@@ -72,7 +72,7 @@ async function indexOne({ orgId, conv }) {
       files += libraryAttachments(m).length;
       if (text) entries.push({ i, s: m.sender, t: text.toLowerCase() });
     });
-    return { ...metadata, messageCount: msgs.length, chars, files, msgs: entries, legacyAnchors: legacyAnchors(msgs) };
+    return { ...metadata, messageCount: msgs.length, chars, files, msgs: entries };
   } catch (err) {
     failedCount++;
     console.error('[search] failed to decode', orgId, conv.uuid, err);
@@ -81,6 +81,7 @@ async function indexOne({ orgId, conv }) {
 }
 
 async function buildIndex() {
+  resetLegacyScan();
   ready = false;
   index = [];
   failedCount = 0;
@@ -99,6 +100,7 @@ async function buildIndex() {
     const done = await Promise.all(jobs.slice(i, i + INDEX_BATCH).map(indexOne));
     index.push(...done);
     statusEl.textContent = `Indexing… ${Math.min(i + INDEX_BATCH, jobs.length)} / ${jobs.length}`;
+    await new Promise(resolve => setTimeout(resolve, 0));
   }
 
   populateAccounts();
@@ -106,6 +108,7 @@ async function buildIndex() {
   ready = true;
   console.log(`[search] index ready: ${index.length} chats, ${failedCount} unreadable`);
   runSearch();
+  startLegacyScan(index, library);
 }
 
 function populateAccounts() {

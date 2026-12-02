@@ -325,5 +325,7 @@ function recordChainVisit(convId) {
   lastChainVisit = { id: convId, at: Date.now() };
   sendToBackground('chainVisit', { convId }).then(result => {
     if (result.linked && getCurrentChatId() === convId) showChainNotice(`Linked to ${result.linked}.`);
-  }).catch(err => console.warn('[chain] visit failed:', err.message));
+  }).catch(err => {
+    if (err.message !== 'Extension context invalidated.') console.warn('[chain] visit failed:', err.message);
+  });
 }
