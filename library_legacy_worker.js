@@ -1,5 +1,5 @@
 // Index and scan compressed library records one at a time, off the search page's UI thread.
-importScripts('library_data.js', 'library_store.js', 'library_legacy.js');
+importScripts('library_data.js', 'library_store.js', 'library_legacy.js', 'library_legacy_graph.js');
 
 let chats = [];
 let detector;
@@ -27,8 +27,9 @@ self.onmessage = async ({ data }) => {
         const chat = chats[data.offset];
         if (data.type === 'anchors') chat.legacyAnchors = legacyAnchors(messages);
         else {
-          for (const message of messages) {
-            if (message.sender === 'human') detector.scan(chat, legacyPasteText(message));
+          const turns = messages.filter(message => message.sender === 'human' || message.sender === 'assistant');
+          for (const [turn, message] of turns.entries()) {
+            if (message.sender === 'human') detector.scan(chat, legacyPasteText(message), turn);
           }
         }
         break;

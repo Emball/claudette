@@ -91,7 +91,7 @@ The Library popup shows storage totals and lets you clear each account's archive
 
 Create projects in **Chat library** and file individual chats using the menu on each result. A project can contain standalone chats and saved chains. Expand a saved chain to read its sessions in order.
 
-**Detected chains** suggests links based on matching excerpts from earlier chats pasted into later ones. Review the order and choose **Confirm chain** to save the suggestion. The project name starts with the first chat’s title and can be edited before you confirm.
+**Detected chains** matches excerpts from earlier chats against later pastes, including manually combined transcripts and older HTML copies. It can show separate continuations that share an earlier chat. Review the order and choose **Confirm chain** to save the suggestion. The project name starts with the first chat’s title and can be edited before you confirm.
 
 ### Backup and restore
 

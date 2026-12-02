@@ -7,7 +7,7 @@ The repo is public. The extension is not on the Chrome Web Store — install is 
 
 **Extension ID:** pinned to `abnjkpfoigcpoheapafkjnnkfeapnilo` by the `key` field in `manifest.json`, so settings (`chrome.storage.sync`) and the library (`chrome.storage.local`) survive reinstalls and path changes. Without the key an unpacked extension's ID depends on its folder path.
 
-**Current version: 9.6.1.0**
+**Current version: 9.6.2.0**
 
 **Version sync:** The version in this file, the `"version"` field in `manifest.json`, and the `#version-badge` text in `popup.html` must always be kept in sync. AGENTS.md and the badge use MAJOR.MINOR.PATCH.MICRO (badge prefixed `v`); manifest.json uses MAJOR.MINOR.PATCH (drop the MICRO). Update all three on every commit.
 
@@ -40,6 +40,7 @@ library_data.js                      Shared library decoding and display helpers
 library_store.js                     Shared archive write lock and project helpers
 library_legacy.js / library_projects.js  Legacy paste detection and project organization
 library_legacy_worker.js              Off-thread legacy scan and suggestion grouping
+library_legacy_graph.js               Chain ordering, shared prefixes, and alternate paths
 library_backup.html / library_backup*.js  Encrypted backup and merge restore
 library_markdown.js                  Markdown rendering for the offline reader
 vendor/marked.umd.js                 Bundled Marked 17.0.5 lexer (MIT; license alongside)
@@ -597,7 +598,7 @@ Messages are slimmed before storage (`slimMessage()` in `background.js`). Kept i
 
 **Projects:** The library groups existing saved chains and individually filed chats under local project names. The Chain picker suggests existing project names. `chainState.projects` stores names and `chainState.projectChats` maps `orgId/convId` to a project. Users can switch projects, file or unfile a standalone chat, and move a saved chain between projects. Search can find a project member whether it is individually filed or part of a saved chain.
 
-**Detected legacy chains:** After the search index is usable, a dedicated worker reads compressed chat records one at a time. It compares archived human turns with distinctive verbatim excerpts from earlier conversations and returns suggestions as chat IDs. Reloading the library cancels the old worker. A Claudette export title narrows the candidates and still requires matching content. Unframed pastes need matching human and assistant excerpts, and ambiguous matches are skipped. Unambiguous histories are ordered by observed paste relationships. Branches show individual observed links. These suggestions do not change saved chains or projects. **Confirm chain** saves the selected sequence and uses the first chat's title as the default project name.
+**Detected legacy chains:** After search is usable, a dedicated worker samples spans of archived turns and compares them against human pastes and available document or attachment text. Matching uses exact sequences of normalized words. It ignores title, role labels, export framing, and surrounding formatting such as Markdown and HTML. A suggested source needs separate matching turns or several non-overlapping spans from one retained turn. Ambiguous and overly common matches are excluded, and a detected copied turn is not reused as a new source turn. When a paste contains distinctive excerpts from multiple chats in separate runs, their order can corroborate a manually assembled chain. The graph removes redundant ancestor links and keeps longer paths with separate alternate continuations. Confirming a path preserves its shared prefix for any remaining suggestions. Reloading cancels the old worker. **Confirm chain** is the only step that saves a suggestion, with the first chat’s title as the default project name.
 
 **Backup and restore:** **Chat library → Backup and restore** downloads a versioned `.claudette-backup` file outside extension storage. It includes compressed chat records, the account registry, named chains, and project assignments. The extension compresses the snapshot and encrypts it locally with Web Crypto AES-256-GCM, a random 96-bit IV, and a key derived using PBKDF2-SHA-256 (600,000 iterations and a random salt). Users can keep the encrypted file on another drive or in a folder synced by their cloud provider. Restore authenticates the file before merging it under the same cross-context Web Lock used by sync and project writes. Newer chat copies and existing project assignments win conflicts. Transient pending handoffs are excluded.
 

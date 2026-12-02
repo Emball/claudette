@@ -115,7 +115,9 @@ function resetLegacyScan() {
 }
 
 function startLegacyScan(chats, library) {
-  const archived = chats.filter(chat => !chat.unreadable && library[chat.orgId]?.[chat.uuid]?.messages_z);
+  const archived = chats.filter(chat => !chat.unreadable && library[chat.orgId]?.[chat.uuid]?.messages_z)
+    .sort((a, b) => (a.created || Infinity) - (b.created || Infinity) ||
+      archiveChatKey(a).localeCompare(archiveChatKey(b)));
   if (!archived.length) {
     renderLegacySuggestions([], 0);
     return;
